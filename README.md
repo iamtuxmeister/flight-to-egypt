@@ -1,1 +1,28 @@
-# flight-to-egypt
+# Flight to Egypt
+
+A biblical Christmas browser game based on Matthew 2: scripture trivia, a three-lane chase from Herod's soldiers, and a first-person camel-feeding stage.
+
+## Run locally
+
+Needs a current Node.js LTS release.
+
+```bash
+npm install
+npm run dev
+```
+
+## Build
+
+```bash
+npm run build     # output goes to dist/
+npm run preview
+```
+
+## Deploy to Vercel
+
+Import this repository at https://vercel.com/new. Vercel detects Vite (build command `npm run build`, output directory `dist`).
+
+## Edit
+
+- Game logic and trivia questions (the `Q` list): `src/main.js`
+- Menu styling: `src/style.css`

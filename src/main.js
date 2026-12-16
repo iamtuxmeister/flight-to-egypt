@@ -1,0 +1,270 @@
+import './style.css';
+
+const cv=document.getElementById('c'),g=cv.getContext('2d'),ov=document.getElementById('ov'),card=document.getElementById('card');
+let W,H,DPR;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;g.setTransform(DPR,0,0,DPR,0,0)}
+addEventListener('resize',resize);resize();
+
+// ---------- sound ----------
+let ac,muted=false;
+function tone(f,d=.12,type='triangle',v=.12,when=0){if(muted)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();const o=ac.createOscillator(),n=ac.createGain(),t=ac.currentTime+when;o.type=type;o.frequency.value=f;n.gain.setValueAtTime(v,t);n.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(n).connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}}
+const sfx={good(){tone(660);tone(880,.2,'triangle',.12,.1)},bad(){tone(160,.35,'sawtooth')},jump(){tone(420,.1,'sine')},throw(){tone(300,.07,'square',.05)},munch(){tone(120,.08,'square',.1);tone(90,.08,'square',.1,.09)},win(){[523,659,784,1047].forEach((f,i)=>tone(f,.35,'triangle',.12,i*.16))}};
+document.getElementById('mute').onclick=e=>{muted=!muted;e.target.textContent='Sound: '+(muted?'off':'on')};
+
+// ---------- trivia ----------
+const Q=[
+["Which ruler was king in Judea when Jesus was born?",["Herod","Pharaoh","Nebuchadnezzar","David"],0,"Matthew 2:1"],
+["In which town was Jesus born?",["Nazareth","Bethlehem","Jerusalem","Capernaum"],1,"Luke 2:4–7"],
+["What did the Magi follow?",["A pillar of fire","A dove","A star","A river"],2,"Matthew 2:2"],
+["Which three gifts did the Magi bring?",["Gold, silver, bronze","Gold, frankincense, myrrh","Bread, wine, oil","Figs, dates, honey"],1,"Matthew 2:11"],
+["How many Magi does the Bible say there were?",["Two","Three","Twelve","It does not say"],3,"Matthew 2 names three gifts but gives no number"],
+["Who warned Joseph in a dream to flee?",["An angel of the Lord","A shepherd","One of the Magi","Elizabeth"],0,"Matthew 2:13"],
+["Where was Joseph told to take the child and his mother?",["Babylon","Egypt","Rome","Damascus"],1,"Matthew 2:13"],
+["Which angel told Mary she would bear a son?",["Michael","Raphael","Gabriel","Uriel"],2,"Luke 1:26–31"],
+["Where did Mary lay the newborn Jesus?",["In a cradle","In a manger","On a mat","In a basket"],1,"Luke 2:7"],
+["Who first heard the angels' news in the fields by night?",["Shepherds","Fishermen","Soldiers","Priests"],0,"Luke 2:8–12"],
+["Which prophet foretold a ruler coming from Bethlehem?",["Jonah","Micah","Elijah","Daniel"],1,"Micah 5:2"],
+["Who was the mother of John the Baptist?",["Anna","Martha","Elizabeth","Sarah"],2,"Luke 1:57–60"],
+["What does the name Immanuel mean?",["Prince of Peace","God with us","The Lord saves","Anointed one"],1,"Matthew 1:23"],
+["Who ordered the census that brought Joseph to Bethlehem?",["Caesar Augustus","Herod","Pilate","Caesar Nero"],0,"Luke 2:1"],
+["In the temple, who had been promised he would see the Messiah?",["Zechariah","Nicodemus","Simeon","Caiaphas"],2,"Luke 2:25–26"],
+["After Herod died, where did the family settle?",["Bethlehem","Nazareth","Jericho","Bethany"],1,"Matthew 2:19–23"],
+["How did the Magi travel home?",["By the same road","By ship","Another way, avoiding Herod","With Roman guards"],2,"Matthew 2:12"],
+["Which king's family line did Joseph belong to?",["Saul","David","Aaron","Ahab"],1,"Luke 2:4"]];
+let deck=[];
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function nextQ(){if(!deck.length)deck=shuffle(Q.slice());return deck.pop()}
+
+function show(html){card.innerHTML=html;ov.style.display='flex'}
+function hide(){ov.style.display='none';document.activeElement.blur()}
+function btn(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;card.appendChild(b);setTimeout(()=>b.focus(),50);return b}
+function ask(head,done){
+  const [q,o,a,ref]=nextQ();
+  show(`<h2>${head}</h2><p>${q}</p>`);
+  const order=shuffle([0,1,2,3]),bs=[];
+  order.forEach(i=>{const b=document.createElement('button');b.className='opt';b.textContent=o[i];bs.push(b);card.appendChild(b);
+    b.onclick=()=>{bs.forEach((x,k)=>{x.disabled=true;if(order[k]===a)x.classList.add('ok')});const ok=i===a;if(!ok)b.classList.add('no');ok?(sfx.good(),stats.right++):sfx.bad();stats.asked++;
+      const p=document.createElement('p');p.textContent=(ok?'Correct! ':'Not quite. ')+ref;card.appendChild(p);btn('Continue',()=>done(ok))}});
+}
+
+// ---------- shared drawing ----------
+const E=(x,y,rx,ry,c,rot=0)=>{g.fillStyle=c;g.beginPath();g.ellipse(x,y,Math.abs(rx),Math.abs(ry),rot,0,7);g.fill()};
+const R=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
+const P=(pts,c)=>{g.fillStyle=c;g.beginPath();pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.fill()};
+const L=(x1,y1,x2,y2,w,c)=>{g.strokeStyle=c;g.lineWidth=w;g.lineCap='round';g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()};
+const stars=Array.from({length:90},()=>[Math.random(),Math.random(),Math.random()*1.4+.4]);
+function sky(hz,t,off=0){
+  const gr=g.createLinearGradient(0,0,0,hz);gr.addColorStop(0,'#0a102b');gr.addColorStop(.7,'#2b2f66');gr.addColorStop(1,'#c9785a');R(0,0,W,hz,gr);
+  stars.forEach(([x,y,r],i)=>{g.globalAlpha=.5+.5*Math.sin(t*2+i);E((x*W*1.5+off*.2+W*1.5)%(W*1.5),y*hz*.75,r,r,'#fff')});g.globalAlpha=1;
+  const sx=W*.72+off*.3,sy=hz*.28;
+  const h=g.createRadialGradient(sx,sy,0,sx,sy,60);h.addColorStop(0,'#fff6c8cc');h.addColorStop(1,'#fff6c800');E(sx,sy,60,60,h);
+  P([[sx,sy-34],[sx+4,sy-4],[sx+22,sy],[sx+4,sy+4],[sx,sy+52],[sx-4,sy+4],[sx-22,sy],[sx-4,sy-4]],'#fffbe0');
+  // Bethlehem skyline
+  for(let i=0;i<16;i++){const bx=W*.02+i*26+off*.6,bh=18+(i*37%31);R(bx,hz-bh,24,bh,'#2a2147');E(bx+12,hz-bh,9,i%3?0.1:8,'#2a2147');if(i%2)R(bx+9,hz-bh+8,4,6,'#f2c14e')}
+}
+function soldier(x,y,s,t){ // feet at x,y; height about 110*s
+  const sw=Math.sin(t*11)*12*s;
+  L(x-6*s,y-40*s,x-8*s+sw,y,7*s,'#7a4a32');L(x+6*s,y-40*s,x+8*s-sw,y,7*s,'#7a4a32');
+  P([[x-20*s,y-80*s],[x+20*s,y-80*s],[x+30*s,y-22*s],[x-30*s,y-22*s]],'#6e1f1a');
+  R(x-15*s,y-80*s,30*s,42*s,'#a9863f');E(x,y-92*s,12*s,13*s,'#c98e62');
+  E(x,y-100*s,14*s,9*s,'#b59a55');R(x-3*s,y-118*s,6*s,14*s,'#c23b2b');
+  L(x+28*s,y-10*s,x+28*s,y-125*s,3*s,'#5a3b1e');P([[x+23*s,y-124*s],[x+28*s,y-145*s],[x+33*s,y-124*s]],'#d8d8d8');
+  E(x-24*s,y-58*s,13*s,18*s,'#8c2a20');E(x-24*s,y-58*s,4*s,4*s,'#d8b45a');
+}
+function family(x,y,s,t,duck){ // back view: donkey carrying Mary and child, Joseph beside
+  const b=Math.sin(t*12)*3*s,k=duck?.62:1;
+  E(x,y+2*s,52*s,9*s,'#0004');
+  [-20,-8,8,20].forEach((o,i)=>L(x+o*s,y-36*s*k,x+o*s+Math.sin(t*12+i*2)*5*s,y-3*s,7*s,'#6d655c'));
+  E(x,y-48*s*k+b,28*s,23*s,'#8d847a');L(x,y-52*s*k+b,x,y-18*s*k+b,4*s,'#4e463e');
+  E(x-7*s,y-96*s*k+b,4*s,13*s,'#7a7168',-.3);E(x+7*s,y-96*s*k+b,4*s,13*s,'#7a7168',.3);
+  P([[x-20*s,y-52*s*k+b],[x+20*s,y-52*s*k+b],[x+11*s,y-100*s*k+b],[x-11*s,y-100*s*k+b]],'#2d5aa0');
+  E(x,y-103*s*k+b,13*s,14*s,'#3a6fbd');E(x+17*s,y-78*s*k+b,9*s,11*s,'#f3ead8');E(x+19*s,y-88*s*k+b,5*s,5*s,'#d69c70');
+  const j=x-46*s;L(j-6*s,y-35*s*k,j-6*s+Math.sin(t*12)*7*s,y,7*s,'#5a3c28');L(j+6*s,y-35*s*k,j+6*s-Math.sin(t*12)*7*s,y,7*s,'#5a3c28');
+  P([[j-20*s,y-28*s*k],[j+20*s,y-28*s*k],[j+12*s,y-88*s*k],[j-12*s,y-88*s*k]],'#7b5a36');
+  E(j,y-94*s*k,12*s,13*s,'#e6d7b4');L(j-22*s,y,j-20*s,y-105*s*k,4*s,'#4a2f16');
+}
+
+// ---------- state ----------
+let mode='title',t=0,stats,shields,run,feed;
+function reset(){stats={right:0,asked:0};shields=0;deck=[]}
+reset();
+
+// ---------- runner ----------
+const GOAL=900;
+function startRun(){
+  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:17,obs:[],spawn:12,nextScroll:220,lives:3,hurt:0,gap:1};
+  mode='run';hide();
+}
+function move(d){if(mode==='run')run.lane=Math.max(-1,Math.min(1,run.lane+d))}
+function jump(){if(mode==='run'&&run.y===0){run.vy=11;run.duck=0;sfx.jump()}}
+function duck(){if(mode==='run'){run.duck=.75;if(run.y>0)run.vy=-14}}
+function updRun(dt){
+  const r=run;r.dist+=r.speed*dt;r.speed=Math.min(28,r.speed+dt*.22);r.hurt-=dt;r.duck-=dt;r.gap=Math.min(1,r.gap+dt*.07);
+  r.x+=(r.lane-r.x)*Math.min(1,dt*14);
+  if(r.y>0||r.vy>0){r.y+=r.vy*dt*3.2;r.vy-=34*dt;if(r.y<=0){r.y=0;r.vy=0}}
+  r.spawn-=r.speed*dt;
+  if(r.spawn<=0){
+    r.spawn=15+Math.random()*7;const lanes=shuffle([-1,0,1]);
+    if(r.dist>r.nextScroll&&r.dist<GOAL-60){r.nextScroll+=240;r.obs.push({type:'scroll',lane:lanes[0],z:75})}
+    else{const n=Math.random()<.4?2:1;for(let i=0;i<n;i++)r.obs.push({type:['jar','jar','beam','cart'][Math.random()*4|0],lane:lanes[i],z:75})}
+  }
+  for(const o of r.obs){const pz=o.z;o.z-=r.speed*dt;
+    if(pz>0&&o.z<=0&&Math.abs(o.lane-r.x)<.55){
+      if(o.type==='scroll'){mode='pause';r.obs=r.obs.filter(q=>q!==o&&q.z>18);ask('A scroll! Answer for a shield',ok=>{if(ok)shields++;mode='run';hide()});return}
+      const clear=(o.type==='jar'&&r.y>.9)||(o.type==='beam'&&r.duck>0);
+      if(!clear&&r.hurt<=0){sfx.bad();r.hurt=1.3;if(shields>0)shields--;else{r.lives--;r.gap=Math.max(0,r.gap-.5)}
+        if(r.lives<=0){mode='pause';show('<h2>The soldiers caught up!</h2><p>Take courage and try the road again. Any shields you have left stay with you.</p>');btn('Run again',startRun);return}}
+    }
+  }
+  r.obs=r.obs.filter(o=>o.z>-6);
+  if(r.dist>=GOAL){mode='pause';sfx.win();show('<h2>You reached the caravan!</h2><p>A camel train can carry the family across the desert, but the camels are hungry and will not move. <b>Feed them all</b> before the soldiers arrive.</p><p class="small">Move the mouse or drag to look around (A and D also turn). Click or tap a camel to throw figs at it. Each camel needs three. Aim a little high for far camels. When your basket is empty, press R or tap the basket.</p>');btn('Feed the camels',startFeed)}
+}
+function drawRun(){
+  const r=run,hz=H*.34,cx=W/2,lw=Math.min(W*.27,190),base=H*.86;
+  sky(hz,t);R(0,hz,W,H-hz,'#b8905a');
+  const proj=z=>{const s=14/(14+Math.max(z,-8));return{s,y:hz+(base-hz)*s}};
+  const far=proj(90),near=proj(-6);
+  P([[cx-lw*1.6*far.s,far.y],[cx+lw*1.6*far.s,far.y],[cx+lw*1.6*near.s,near.y],[cx-lw*1.6*near.s,near.y]],'#d6bd8c');
+  for(let z=90-(r.dist%6);z>-4;z-=6){const a=proj(z);L(cx-lw*1.6*a.s,a.y,cx+lw*1.6*a.s,a.y,2*a.s,'#b99b69')}
+  for(let i=8;i>=0;i--){const z=i*12-(r.dist%12),a=proj(z);for(const d of[-1,1]){const x=cx+d*lw*2.4*a.s,s=a.s*lw/150;
+    if((i+Math.floor(r.dist/12))%2){R(x-55*s,a.y-150*s,110*s,150*s,'#c7a676');R(x-60*s,a.y-160*s,120*s,12*s,'#a88558');R(x-15*s,a.y-60*s,30*s,60*s,'#4b3421');R(x-35*s,a.y-120*s,22*s,26*s,'#f2c14e')}
+    else{L(x,a.y,x+d*14*s,a.y-150*s,12*s,'#6b4a2a');for(let k=0;k<6;k++)E(x+d*14*s+Math.cos(k)*34*s,a.y-150*s+Math.sin(k)*18*s,38*s,9*s,'#3f6b3a',k)}}}
+  const sc=lw/150;
+  const drawObs=o=>{const a=proj(o.z),s=a.s*sc,x=cx+o.lane*lw*a.s,y=a.y;
+    if(o.type==='jar'){for(const d of[-28,6,34]){E(x+d*s,y-24*s,19*s,26*s,'#a5532f');R(x+d*s-9*s,y-56*s,18*s,10*s,'#8a4022')}}
+    else if(o.type==='beam'){R(x-62*s,y-140*s,10*s,140*s,'#5b3b1f');R(x+52*s,y-140*s,10*s,140*s,'#5b3b1f');R(x-66*s,y-145*s,132*s,20*s,'#6e4a28');P([[x-62*s,y-125*s],[x+62*s,y-125*s],[x+50*s,y-72*s],[x-50*s,y-72*s]],'#8c2f3d')}
+    else if(o.type==='cart'){R(x-55*s,y-95*s,110*s,60*s,'#7a5230');E(x,y-100*s,55*s,30*s,'#d9b34a');for(const d of[-48,48]){E(x+d*s,y-28*s,14*s,28*s,'#3d2814')}}
+    else{const yy=y-60*s+Math.sin(t*5)*6*s;E(x,yy,45*s,45*s,'#fff3b055');R(x-24*s,yy-18*s,48*s,36*s,'#f6ead0');R(x-30*s,yy-22*s,9*s,44*s,'#8a5a22');R(x+21*s,yy-22*s,9*s,44*s,'#8a5a22');for(const d of[-8,0,8])L(x-14*s,yy+d*s,x+14*s,yy+d*s,2*s,'#6a4a2a')}};
+  const sorted=r.obs.slice().sort((a,b)=>b.z-a.z);
+  sorted.filter(o=>o.z>0).forEach(drawObs);
+  if(r.hurt<=0||Math.sin(t*30)>0)family(cx+r.x*lw,base-r.y*55*sc,sc*1.15,t,r.duck>0);
+  sorted.filter(o=>o.z<=0).forEach(drawObs);
+  // soldiers close in at the bottom edge
+  const sy=H+80*sc-(1-r.gap)*50*sc;
+  soldier(cx+r.x*lw*.6-lw,sy,sc*1.3,t);soldier(cx+r.x*lw*.6+lw,sy+10,sc*1.3,t+1);
+  hud([`Lives ${'♥'.repeat(r.lives)}`,`Shields ${shields}`,`Caravan in ${Math.max(0,Math.ceil(GOAL-r.dist))} paces`]);
+  if(r.dist<90){g.textAlign='center';g.font='15px Georgia';g.fillStyle='#fff';g.fillText('← → change lane · ↑ jump jars · ↓ duck awnings · steer round carts',cx,hz+20,W-20)}
+}
+function hud(items){g.font=`bold ${Math.min(17,W/26)}px Georgia`;g.textAlign='left';R(0,0,W,34,'#0009');g.fillStyle='#f6ead0';items.forEach((s,i)=>g.fillText(s,10+i*(W-20)/items.length,23,(W-30)/items.length))}
+
+// ---------- camel feeding (first person) ----------
+let mx=W/2,my=H/2,keys={};
+const WORLD=()=>Math.max(W*2,1100);
+const AMMO=10;
+function startFeed(){
+  const n=6;
+  feed={cam:0,time:75+shields*5,ammo:AMMO,reload:0,shots:[],puffs:[],camels:Array.from({length:n},(_,i)=>({u:(i+.5)/n,d:[0,.55,.25,.8,.4,.65][i],fed:0,dir:i%2?1:-1,chew:0}))};
+  feed.bonus=shields*5;mx=W/2;my=H*.55;mode='feed';hide();
+}
+const camPos=c=>{const s=(1-c.d*.6)*Math.min(1.25,Math.max(.7,Math.min(W,H)/560));return{s,x:c.u*WORLD()-feed.cam,y:H*.44+(1-c.d)*H*.34}};
+function reload(){if(mode==='feed'&&feed.reload<=0&&feed.ammo<AMMO){feed.reload=1.1;tone(220,.2,'sine')}}
+function shoot(x,y){
+  const f=feed;if(mode!=='feed'||f.reload>0)return;
+  if(Math.hypot(x-60,y-(H-70))<60){reload();return}
+  if(f.ammo<=0){reload();return}
+  f.ammo--;sfx.throw();const worldX=x+f.cam;f.shots.push({wx:worldX,y,p:0});
+}
+function updFeed(dt){
+  const f=feed;f.time-=dt;
+  if(f.reload>0){f.reload-=dt;if(f.reload<=0)f.ammo=AMMO}
+  let turn=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+  const edge=mx/W;if(edge>.8)turn+=(edge-.8)*5;if(edge<.2)turn-=(.2-edge)*5;
+  f.cam=Math.max(0,Math.min(WORLD()-W,f.cam+turn*W*.8*dt));
+  for(const c of f.camels){c.chew-=dt;if(c.fed<3){c.u+=c.dir*dt*(.012+c.d*.018);if(c.u<.05){c.dir=1}if(c.u>.95){c.dir=-1}}}
+  for(const s of f.shots){s.p+=dt*2.4;
+    if(s.p>=1){
+      const hit=f.camels.slice().sort((a,b)=>a.d-b.d).find(c=>{if(c.fed>=3)return false;const p=camPos(c),dx=(s.wx-f.cam-p.x)*c.dir,dy=s.y-p.y;return dx>-70*p.s&&dx<105*p.s&&dy>-165*p.s&&dy<-35*p.s});
+      if(hit){hit.fed++;hit.chew=.7;sfx.munch();const p=camPos(hit);f.puffs.push({wx:s.wx,y:s.y,l:.9,txt:hit.fed>=3?'Full!':'Munch!'});if(hit.fed>=3)sfx.good()}
+      else f.puffs.push({wx:s.wx,y:s.y,l:.4,txt:'·'});
+    }}
+  f.shots=f.shots.filter(s=>s.p<1);f.puffs.forEach(p=>p.l-=dt);f.puffs=f.puffs.filter(p=>p.l>0);
+  if(f.camels.every(c=>c.fed>=3)){mode='pause';sfx.win();show('<h2>The camels are fed!</h2><p>They rise and set out toward the border. One last question at the gate of Egypt.</p>');btn('Answer',()=>ask('The border crossing',ending));}
+  else if(f.time<=0){mode='pause';sfx.bad();show('<h2>The soldiers have arrived!</h2><p>Hide behind the bales and try again. The camels are still hungry.</p>');btn('Try again',startFeed)}
+}
+function camel(c){
+  const {s,x,y}=camPos(c);if(x<-160*s||x>W+160*s)return;
+  g.save();g.translate(x,y);g.scale(s*c.dir,s);
+  const full=c.fed>=3,w=full?0:Math.sin(t*5+c.u*20)*7;
+  E(0,2,75,10,'#0003');
+  [[-40,w],[-22,-w],[24,w],[42,-w]].forEach(([o,a])=>L(o,-60,o+a,-3,9,'#9a6b3c'));
+  E(0,-68,58,27,'#bd8a52');E(-8,-92,28,24,'#bd8a52');
+  R(-30,-96,42,30,'#8c2f3d');R(-30,-72,42,5,'#f2c14e');
+  L(48,-70,72,-118,18,'#bd8a52');
+  const ch=c.chew>0?Math.sin(t*30)*3:0;
+  E(84,-126,21,13,'#bd8a52',.2);E(98,-119+ch,10,7,'#a87746');E(72,-141,4,9,'#9a6b3c',-.3);
+  if(full){L(80,-130,89,-129,2,'#222')}else E(85,-130,2.6,2.6,'#222');
+  L(-56,-72,-68,-45,4,'#7a5230');
+  g.restore();
+  for(let i=0;i<3;i++)E(x-18*s+i*18*s,y-172*s,7*s,7*s,i<c.fed?'#5fd06f':'#0007');
+}
+function fig(x,y,r){E(x,y,r,r*1.15,'#6b2f5c');E(x-r*.3,y-r*.3,r*.3,r*.3,'#c98ab8');L(x,y-r,x+r*.2,y-r*1.6,r*.3,'#4a6b2a')}
+function drawFeed(){
+  const f=feed,hz=H*.4,off=-f.cam*.25;
+  sky(hz,t,off);R(0,hz,W,H-hz,'#c9a46a');
+  for(let i=0;i<9;i++)E(i*330-f.cam*.4,hz+18,230,30+i%3*14,'#b48c58');
+  R(0,hz+22,W,H,'#c9a46a');
+  for(let i=0;i<40;i++){const x=((i*173-f.cam)%(W+200)+W+200)%(W+200)-100;E(x,hz+40+(i*97%(H*.55)),9,3,'#a9855060')}
+  f.camels.slice().sort((a,b)=>b.d-a.d).forEach(camel);
+  // soldiers advance from the horizon as time runs out
+  const near=Math.max(0,1-f.time/(75+f.bonus));
+  for(let i=0;i<5;i++){const s=.15+near*.55,x=W*.5+(i-2)*90*s+off*.3+W*.15;soldier(x,hz+10+near*40,s,t+i);E(x+28*s,hz+10+near*40-150*s,6*s,10*s,'#ffa53a')}
+  for(const s of f.shots){const sx=W*.68,sy=H-60,tx=s.wx-f.cam,p=s.p;fig(sx+(tx-sx)*p,sy+(s.y-sy)*p-Math.sin(p*Math.PI)*H*.1,22-14*p)}
+  g.textAlign='center';g.font='bold 20px Georgia';for(const p of f.puffs){g.fillStyle='#fff';g.fillText(p.txt,p.wx-f.cam,p.y-(.9-p.l)*40)}
+  // hands and basket
+  const bob=Math.sin(t*3)*4,hx=W*.68+(mx-W/2)*.12;
+  P([[hx+30,H],[hx+10,H-45+bob],[hx+50,H-62+bob],[hx+120,H]],'#7b5a36');E(hx+24,H-58+bob,24,18,'#d69c70',-.5);
+  if(f.ammo>0&&f.reload<=0)fig(hx+10,H-78+bob,18);
+  E(60,H-52,52,30,'#8a5a22');for(let i=0;i<f.ammo;i++)fig(30+(i%5)*15,H-72-(i>4?14:0),8);
+  g.fillStyle='#fff';g.font='bold 14px Georgia';g.fillText(f.reload>0?'Filling…':f.ammo?`${f.ammo} figs`:'Tap / R to refill',64,H-10);
+  g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(mx,my,14,0,7);g.stroke();L(mx-22,my,mx-7,my,2,'#fff');L(mx+7,my,mx+22,my,2,'#fff');L(mx,my-22,mx,my-7,2,'#fff');L(mx,my+7,mx,my+22,2,'#fff');
+  hud([`Camels fed ${f.camels.filter(c=>c.fed>=3).length}/6`,`Soldiers in ${Math.max(0,Math.ceil(f.time))}s`]);
+  // radar of the whole field
+  R(W/2-90,40,180,14,'#0008');g.strokeStyle='#f2c14e';g.strokeRect(W/2-90+f.cam/WORLD()*180,40,W/WORLD()*180,14);
+  f.camels.forEach(c=>E(W/2-90+c.u*180,47,3.5,3.5,c.fed>=3?'#5fd06f':'#ff9b6b'));
+}
+
+// ---------- flow ----------
+function title(){mode='title';reset();
+  show('<h1>Flight to Egypt</h1><p>A Christmas adventure from Matthew 2.<br>Herod is searching for the newborn King. An angel has warned Joseph in a dream. Guide the Holy Family to safety.</p><p><b>1.</b> Test your knowledge<br><b>2.</b> Flee through Bethlehem<br><b>3.</b> Feed the camels and escape</p>');
+  btn('Begin the journey',()=>quiz(0));
+  card.insertAdjacentHTML('beforeend','<p class="small">The donkey and camels are storytelling tradition and game play; Matthew mentions neither.</p>')}
+function quiz(n){
+  if(n<3){ask(`Before you flee: question ${n+1} of 3`,ok=>{if(ok)shields++;quiz(n+1)});return}
+  show(`<h2>“Arise, and flee into Egypt”</h2><p>You earned <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble and adds 5 seconds in the camel field.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
+  btn('Run!',startRun)}
+function ending(ok){mode='end';
+  show(`<h1>Safe in Egypt</h1><p>The family is out of Herod's reach, where they stayed until his death.</p><p><i>“Out of Egypt I called my son.”</i><br><span class="small">Matthew 2:15, quoting Hosea 11:1</span></p><p>You answered <b>${stats.right}</b> of <b>${stats.asked}</b> questions correctly.</p><p><b>Merry Christmas!</b></p>`);
+  btn('Play again',title)}
+
+// ---------- input ----------
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;
+  if(mode==='run'||mode==='feed'){if(k===' '||k.startsWith('arrow'))e.preventDefault()}
+  if(e.repeat)return;
+  if(k==='arrowleft'||k==='a')move(-1);if(k==='arrowright'||k==='d')move(1);
+  if(k==='arrowup'||k==='w'||k===' ')jump();if(k==='arrowdown'||k==='s')duck();if(k==='r')reload()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let down=null;
+cv.addEventListener('pointerdown',e=>{mx=e.clientX;my=e.clientY;down={x:mx,y:my,lx:mx,moved:false,touch:e.pointerType!=='mouse'};if(mode==='feed'&&!down.touch)shoot(mx,my)});
+cv.addEventListener('pointermove',e=>{
+  if(mode==='feed'){
+    if(e.pointerType==='mouse'){mx=e.clientX;my=e.clientY}
+    else if(down){if(Math.abs(e.clientX-down.x)>12)down.moved=true;if(down.moved){feed.cam=Math.max(0,Math.min(WORLD()-W,feed.cam-(e.clientX-down.lx)*1.4));down.lx=e.clientX}}
+  }
+  if(mode==='run'&&down){const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.max(Math.abs(dx),Math.abs(dy))>30){Math.abs(dx)>Math.abs(dy)?move(Math.sign(dx)):dy<0?jump():duck();down=null}}
+});
+addEventListener('pointerup',e=>{if(mode==='feed'&&down&&down.touch&&!down.moved){mx=W/2;my=e.clientY;shoot(e.clientX,e.clientY)}down=null});
+
+// ---------- loop ----------
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;t+=dt;
+  if(mode==='run')updRun(dt);else if(mode==='feed')updFeed(dt);
+  g.clearRect(0,0,W,H);
+  if(feed&&(mode==='feed'||mode==='end'||(mode==='pause'&&run&&run.dist>=GOAL)))drawFeed();
+  else if(run&&mode!=='title')drawRun();
+  else{const hz=H*.62;sky(hz,t);R(0,hz,W,H-hz,'#b8905a');family(W*.5,H*.93,Math.min(1.3,W/400),0,false)}
+  requestAnimationFrame(loop);
+}
+const origTitle=title;
+title=function(){run=feed=null;origTitle()};
+title();requestAnimationFrame(loop);
