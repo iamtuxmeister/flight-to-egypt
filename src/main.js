@@ -223,14 +223,105 @@ function drawFeed(){
   f.camels.forEach(c=>E(W/2-90+c.u*180,47,3.5,3.5,c.fed>=3?'#5fd06f':'#ff9b6b'));
 }
 
+// ---------- escape room ----------
+let room;
+const RW=600,RH=640;
+const view=()=>{const k=Math.min(W/RW,(H-90)/RH);return{k,ox:(W-RW*k)/2,oy:38+(H-90-RH*k)/2}};
+function startRoom(){
+  room={lit:false,has:{},chest:false,mural:false,open:false,time:0,msg:'Joseph wakes from the dream. It is pitch dark. Find the lamp.',px:W/2,py:H/2};
+  mode='room';hide();
+}
+function modal(title,body){show(`<h2>${title}</h2>${body}`)}
+function say(m){room.msg=m;tone(520,.08,'sine')}
+function take(k,m){room.has[k]=true;room.msg=m;sfx.good()}
+const PACK=['cloak','bread','water','gifts'];
+function chestPuzzle(){
+  modal('The locked chest','<p>Three dials. Carved on the lid:</p><p><i>The gifts the Magi brought.<br>The days God rested after creation.<br>The stones David took from the brook.</i></p><p id="dials"></p><p id="note" class="small">Tap a dial to turn it.</p>');
+  const d=[0,0,0],row=card.querySelector('#dials');
+  d.forEach((_,i)=>{const b=document.createElement('button');b.textContent='0';b.setAttribute('aria-label','Dial '+(i+1));b.style.fontSize='28px';b.style.minWidth='62px';b.onclick=()=>{d[i]=(d[i]+1)%10;b.textContent=d[i];tone(350,.05,'square',.05)};row.appendChild(b)});
+  btn('Open the lid',()=>{if(d.join('')==='315'){room.chest=true;take('gifts','The chest opens! You pack the gold, frankincense and myrrh.');hide()}else{sfx.bad();card.querySelector('#note').textContent='It stays shut. See Matthew 2:11, Genesis 2:2 and 1 Samuel 17:40.'}});
+  btn('Step back',hide);
+}
+function muralPuzzle(){
+  modal('The painted tiles','<p>Press the tiles in the order the events happened.</p><div id="tiles"></div><p id="note" class="small">A wrong tile resets them all.</p>');
+  const order=['Gabriel visits Mary','Jesus is born','Shepherds visit the manger','The Magi arrive'],box=card.querySelector('#tiles');let n=0;const bs=[];
+  shuffle([0,1,2,3]).forEach(i=>{const b=document.createElement('button');b.className='opt';b.textContent=order[i];bs.push(b);box.appendChild(b);
+    b.onclick=()=>{if(i!==n){sfx.bad();n=0;bs.forEach(x=>{x.disabled=false;x.classList.remove('ok')});card.querySelector('#note').textContent='The tiles slide back. Try again.';return}
+      n++;b.disabled=true;b.classList.add('ok');tone(400+n*120,.15);
+      if(n===4){room.mural=true;take('key','A loose brick slides out. Behind it is the door key!');hide()}}});
+  btn('Step back',hide);
+}
+// hotspots in room coordinates: [name,x,y,w,h]
+const SPOTS=[['lamp',262,372,76,70],['cloak',36,190,90,190],['mural',185,120,230,110],['door',456,190,124,260],['shelf',30,90,130,80],['bread',150,470,110,80],['water',34,430,90,150],['chest',370,480,170,110]];
+function roomClick(x,y){
+  const v=view(),rx=(x-v.ox)/v.k,ry=(y-v.oy)/v.k,r=room;
+  const hit=SPOTS.find(([,a,b,w,h])=>rx>=a&&rx<=a+w&&ry>=b&&ry<=b+h);
+  if(!hit)return;const n=hit[0];
+  if(!r.lit){if(n==='lamp'){r.lit=true;say('The lamp is lit. Pack a cloak, bread, water and the gifts, then find a way out.');sfx.good()}else say('Too dark to see. Look for the glowing ember.');return}
+  if(n==='lamp')say('The flame flickers. Hurry.');
+  else if(n==='shelf')say('A scroll reads: “Arise, take the young child and his mother.” Matthew 2:13');
+  else if(n==='cloak')r.has.cloak?say('The peg is empty.'):take('cloak','You take the warm cloak.');
+  else if(n==='bread')r.has.bread?say('Only crumbs are left.'):take('bread','Under the cloth: fresh bread.');
+  else if(n==='water')r.has.water?say('You already filled the water skin.'):take('water','You fill the water skin from the jar.');
+  else if(n==='chest')r.chest?say('The chest is empty.'):chestPuzzle();
+  else if(n==='mural')r.mural?say('The hiding place is empty.'):muralPuzzle();
+  else if(n==='door'){
+    if(!r.has.key)say('The door is locked. Where would a careful carpenter hide the key?');
+    else{const miss=PACK.filter(k=>!r.has[k]);
+      if(miss.length)say('Not yet! Still to pack: '+miss.join(', ')+'.');
+      else{r.open=true;mode='pause';sfx.win();const quick=r.time<180;if(quick)shields++;
+        show(`<h2>Out into the night</h2><p>The family slips through the door in ${Math.floor(r.time/60)}m ${Math.floor(r.time%60)}s.</p><p>${quick?'Quick work: you earned a <b>shield</b>.':'Escape in under 3 minutes to earn a bonus shield.'}</p>`);
+        btn('Continue',()=>quiz(0))}}
+  }
+}
+function drawRoom(){
+  const r=room,v=view();R(0,0,W,H,'#140f0c');
+  g.save();g.translate(v.ox,v.oy);g.scale(v.k,v.k);
+  R(0,0,600,450,'#a98560');R(0,450,600,190,'#6f5236');
+  for(let i=0;i<9;i++)L(0,30+i*48,600,30+i*48,1.5,'#0002');
+  R(0,0,600,34,'#4a321e');for(let i=0;i<8;i++)R(20+i*78,0,18,48,'#5b3f26');
+  // window and star
+  R(440,60,100,90,'#141c44');E(505,88,4,4,'#fffbe0');L(505,74,505,108,2,'#fffbe0');L(494,88,516,88,2,'#fffbe0');L(490,60,490,150,5,'#4a321e');
+  // shelf and scroll
+  R(30,150,130,10,'#4a321e');R(50,122,70,26,'#f0e2bd');R(44,118,10,34,'#8a5a22');R(116,118,10,34,'#8a5a22');E(145,134,11,16,'#a5532f');
+  // cloak on peg
+  E(80,198,7,7,'#3d2814');if(!r.has.cloak){P([[80,196],[114,230],[122,375],[40,375],[48,230]],'#2f6b45');L(80,215,80,370,3,'#1f4a2f')}
+  // mural tiles
+  R(185,120,230,110,'#7a5a3c');for(let i=0;i<4;i++){const x=193+i*55;R(x,130,49,90,r.mural?'#7fa06a':'#e2cc9a')}
+  P([[217,150],[232,185],[202,185]],'#f6f6ff');E(217,145,8,8,'#d69c70');E(272,182,16,8,'#f3ead8');R(256,190,32,10,'#8a5a22');L(327,155,327,205,4,'#5a3b1e');E(327,150,10,10,'#7b5a36');P([[382,145],[386,168],[408,172],[386,176],[382,200],[378,176],[356,172],[378,168]],'#c8901f');
+  if(r.mural){R(268,238,64,20,'#3d2814')}
+  // door
+  R(456,190,124,262,'#3d2814');R(466,200,104,252,r.open?'#141c44':'#7a5230');for(const x of[492,518,544])L(x,202,x,450,2,'#0005');E(482,325,7,7,'#d8b45a');R(478,338,8,14,'#222');
+  // water jar
+  E(79,525,42,55,'#a5532f');R(62,458,34,20,'#8a4022');E(79,458,22,7,'#2a1a10');
+  // low table with lamp
+  R(232,438,136,14,'#5b3b1f');L(245,450,245,520,9,'#4a321e');L(355,450,355,520,9,'#4a321e');
+  E(300,427,30,12,'#b5763c');E(330,424,10,5,'#b5763c');
+  if(r.lit){const f=Math.sin(t*9)*3;P([[322,420],[331,388+f],[340,420]],'#ffb22e');E(331,413,4,8,'#fff3b0')}
+  // bread basket
+  E(205,520,55,26,'#8a5a22');if(!r.has.bread){E(188,505,24,15,'#d9a45a');E(222,507,24,15,'#c98f48');P([[160,500],[205,488],[215,515],[170,525]],'#e8dcc0')}
+  // chest
+  R(372,515,166,72,'#6e4020');P([[372,515],[390,488],[520,488],[538,515]],r.chest?'#2a1a10':'#85502a');for(const x of[390,518])R(x,490,8,97,'#c9a14a');if(!r.chest)R(440,520,30,28,'#d8b45a');
+  g.restore();
+  // darkness
+  const lx=r.lit?v.ox+320*v.k:r.px,ly=r.lit?v.oy+400*v.k:r.py;
+  const d=g.createRadialGradient(lx,ly,20*v.k,lx,ly,(r.lit?720:130)*v.k);
+  d.addColorStop(0,'#0000');d.addColorStop(1,r.lit?'#0a061480':'#05030cfa');R(0,0,W,H,d);
+  if(!r.lit){const a=.6+.4*Math.sin(t*4);E(v.ox+328*v.k,v.oy+420*v.k,7*v.k,7*v.k,`rgba(255,150,50,${a})`)}
+  hud(['Escape the house',`Packed ${PACK.filter(k=>r.has[k]).length}/4 ${r.has.key?'· key':''}`,`Time ${Math.floor(r.time/60)}:${String(Math.floor(r.time%60)).padStart(2,'0')}`]);
+  R(0,H-52,W,52,'#000c');g.fillStyle='#f6ead0';g.textAlign='center';g.font=`${Math.max(12,Math.min(16,W/34))}px Georgia`;
+  const words=r.msg.split(' ');let line='',lines=[];for(const w of words){if(g.measureText(line+w).width>W-24&&line){lines.push(line);line=''}line+=w+' '}lines.push(line);
+  lines.forEach((l,i)=>g.fillText(l,W/2,H-(lines.length>2?38:30)+i*16));
+}
+
 // ---------- flow ----------
 function title(){mode='title';reset();
-  show('<h1>Flight to Egypt</h1><p>A Christmas adventure from Matthew 2.<br>Herod is searching for the newborn King. An angel has warned Joseph in a dream. Guide the Holy Family to safety.</p><p><b>1.</b> Test your knowledge<br><b>2.</b> Flee through Bethlehem<br><b>3.</b> Feed the camels and escape</p>');
-  btn('Begin the journey',()=>quiz(0));
+  show('<h1>Flight to Egypt</h1><p>A Christmas adventure from Matthew 2.<br>Herod is searching for the newborn King. An angel has warned Joseph in a dream. Guide the Holy Family to safety.</p><p><b>1.</b> Escape the house<br><b>2.</b> Test your knowledge<br><b>3.</b> Flee through Bethlehem<br><b>4.</b> Feed the camels and escape</p>');
+  btn('Begin the journey',startRoom);
   card.insertAdjacentHTML('beforeend','<p class="small">The donkey and camels are storytelling tradition and game play; Matthew mentions neither.</p>')}
 function quiz(n){
   if(n<3){ask(`Before you flee: question ${n+1} of 3`,ok=>{if(ok)shields++;quiz(n+1)});return}
-  show(`<h2>“Arise, and flee into Egypt”</h2><p>You earned <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble and adds 5 seconds in the camel field.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
+  show(`<h2>“Arise, and flee into Egypt”</h2><p>You have <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble and adds 5 seconds in the camel field.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
   btn('Run!',startRun)}
 function ending(ok){mode='end';
   show(`<h1>Safe in Egypt</h1><p>The family is out of Herod's reach, where they stayed until his death.</p><p><i>“Out of Egypt I called my son.”</i><br><span class="small">Matthew 2:15, quoting Hosea 11:1</span></p><p>You answered <b>${stats.right}</b> of <b>${stats.asked}</b> questions correctly.</p><p><b>Merry Christmas!</b></p>`);
@@ -244,8 +335,9 @@ addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;
   if(k==='arrowup'||k==='w'||k===' ')jump();if(k==='arrowdown'||k==='s')duck();if(k==='r')reload()});
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 let down=null;
-cv.addEventListener('pointerdown',e=>{mx=e.clientX;my=e.clientY;down={x:mx,y:my,lx:mx,moved:false,touch:e.pointerType!=='mouse'};if(mode==='feed'&&!down.touch)shoot(mx,my)});
+cv.addEventListener('pointerdown',e=>{if(mode==='room'){room.px=e.clientX;room.py=e.clientY;roomClick(e.clientX,e.clientY);return}mx=e.clientX;my=e.clientY;down={x:mx,y:my,lx:mx,moved:false,touch:e.pointerType!=='mouse'};if(mode==='feed'&&!down.touch)shoot(mx,my)});
 cv.addEventListener('pointermove',e=>{
+  if(mode==='room'){room.px=e.clientX;room.py=e.clientY}
   if(mode==='feed'){
     if(e.pointerType==='mouse'){mx=e.clientX;my=e.clientY}
     else if(down){if(Math.abs(e.clientX-down.x)>12)down.moved=true;if(down.moved){feed.cam=Math.max(0,Math.min(WORLD()-W,feed.cam-(e.clientX-down.lx)*1.4));down.lx=e.clientX}}
@@ -258,13 +350,15 @@ addEventListener('pointerup',e=>{if(mode==='feed'&&down&&down.touch&&!down.moved
 let last=performance.now();
 function loop(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;t+=dt;
+  if(mode==='room'&&ov.style.display==='none')room.time+=dt;
   if(mode==='run')updRun(dt);else if(mode==='feed')updFeed(dt);
   g.clearRect(0,0,W,H);
   if(feed&&(mode==='feed'||mode==='end'||(mode==='pause'&&run&&run.dist>=GOAL)))drawFeed();
   else if(run&&mode!=='title')drawRun();
+  else if(room&&mode!=='title'&&!run)drawRoom();
   else{const hz=H*.62;sky(hz,t);R(0,hz,W,H-hz,'#b8905a');family(W*.5,H*.93,Math.min(1.3,W/400),0,false)}
   requestAnimationFrame(loop);
 }
 const origTitle=title;
-title=function(){run=feed=null;origTitle()};
+title=function(){run=feed=room=null;origTitle()};
 title();requestAnimationFrame(loop);
