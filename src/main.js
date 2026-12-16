@@ -92,19 +92,19 @@ reset();
 // ---------- runner ----------
 const GOAL=900;
 function startRun(){
-  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:17,obs:[],spawn:12,nextScroll:220,lives:3,hurt:0,gap:1};
+  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:23,obs:[],spawn:12,nextScroll:220,lives:3,hurt:0,gap:1};
   mode='run';hide();
 }
 function move(d){if(mode==='run')run.lane=Math.max(-1,Math.min(1,run.lane+d))}
 function jump(){if(mode==='run'&&run.y===0){run.vy=11;run.duck=0;sfx.jump()}}
 function duck(){if(mode==='run'){run.duck=.75;if(run.y>0)run.vy=-14}}
 function updRun(dt){
-  const r=run;r.dist+=r.speed*dt;r.speed=Math.min(28,r.speed+dt*.22);r.hurt-=dt;r.duck-=dt;r.gap=Math.min(1,r.gap+dt*.07);
+  const r=run;r.dist+=r.speed*dt;r.speed=Math.min(37,r.speed+dt*.45);r.hurt-=dt;r.duck-=dt;r.gap=Math.min(1,r.gap+dt*.05);
   r.x+=(r.lane-r.x)*Math.min(1,dt*14);
   if(r.y>0||r.vy>0){r.y+=r.vy*dt*3.2;r.vy-=34*dt;if(r.y<=0){r.y=0;r.vy=0}}
   r.spawn-=r.speed*dt;
   if(r.spawn<=0){
-    r.spawn=15+Math.random()*7;const lanes=shuffle([-1,0,1]);
+    r.spawn=r.speed*(.62+Math.random()*.3);const lanes=shuffle([-1,0,1]);
     if(r.dist>r.nextScroll&&r.dist<GOAL-60){r.nextScroll+=240;r.obs.push({type:'scroll',lane:lanes[0],z:75})}
     else{const n=Math.random()<.4?2:1;for(let i=0;i<n;i++)r.obs.push({type:['jar','jar','beam','cart'][Math.random()*4|0],lane:lanes[i],z:75})}
   }
@@ -117,7 +117,7 @@ function updRun(dt){
     }
   }
   r.obs=r.obs.filter(o=>o.z>-6);
-  if(r.dist>=GOAL){mode='pause';sfx.win();show('<h2>You reached the caravan!</h2><p>A camel train can carry the family across the desert, but the camels are hungry and will not move. <b>Feed them all</b> before the soldiers arrive.</p><p class="small">Move the mouse or drag to look around (A and D also turn). Click or tap a camel to throw figs at it. Each camel needs three. Aim a little high for far camels. When your basket is empty, press R or tap the basket.</p>');btn('Feed the camels',startFeed)}
+  if(r.dist>=GOAL){mode='pause';sfx.win();show('<h2>You reached the caravan!</h2><p>A camel train can carry the family across the desert, but the camels are hungry and will not move. <b>Feed them all</b> before the soldiers arrive.</p><p class="small">Move the mouse or drag to look around (A and D also turn). Click or tap a camel to throw figs at it. Each of the 12 camels needs three. <b>A fed camel gets hungry again after 30 seconds</b>, so all 12 must be full at once. Aim a little high for far camels. When your basket is empty, press R or tap the basket.</p>');btn('Feed the camels',startFeed)}
 }
 function drawRun(){
   const r=run,hz=H*.34,cx=W/2,lw=Math.min(W*.27,190),base=H*.86;
@@ -140,24 +140,28 @@ function drawRun(){
   if(r.hurt<=0||Math.sin(t*30)>0)family(cx+r.x*lw,base-r.y*55*sc,sc*1.15,t,r.duck>0);
   sorted.filter(o=>o.z<=0).forEach(drawObs);
   // soldiers close in at the bottom edge
-  const sy=H+80*sc-(1-r.gap)*50*sc;
-  soldier(cx+r.x*lw*.6-lw,sy,sc*1.3,t);soldier(cx+r.x*lw*.6+lw,sy+10,sc*1.3,t+1);
+  const sy=H+45*sc-(1-r.gap)*55*sc+Math.sin(t*9)*6*sc;
+  soldier(cx+r.x*lw*.6-lw,sy,sc*1.3,t*1.6);soldier(cx+r.x*lw*.6+lw,sy+10,sc*1.3,t*1.6+1);
+  danger(1-r.gap);
   hud([`Lives ${'♥'.repeat(r.lives)}`,`Shields ${shields}`,`Caravan in ${Math.max(0,Math.ceil(GOAL-r.dist))} paces`]);
   if(r.dist<90){g.textAlign='center';g.font='15px Georgia';g.fillStyle='#fff';g.fillText('← → change lane · ↑ jump jars · ↓ duck awnings · steer round carts',cx,hz+20,W-20)}
 }
 function hud(items){g.font=`bold ${Math.min(17,W/26)}px Georgia`;g.textAlign='left';R(0,0,W,34,'#0009');g.fillStyle='#f6ead0';items.forEach((s,i)=>g.fillText(s,10+i*(W-20)/items.length,23,(W-30)/items.length))}
 
+// red pulse at the screen edges as danger rises (0 to 1)
+function danger(k){if(k<=0)return;const a=Math.min(1,k)*(.45+.2*Math.sin(t*9)),d=g.createRadialGradient(W/2,H/2,Math.min(W,H)*.35,W/2,H/2,Math.hypot(W,H)*.55);d.addColorStop(0,'rgba(190,20,10,0)');d.addColorStop(1,`rgba(190,20,10,${a})`);R(0,0,W,H,d)}
+
 // ---------- camel feeding (first person) ----------
 let mx=W/2,my=H/2,keys={};
-const WORLD=()=>Math.max(W*2,1100);
-const AMMO=10;
+const WORLD=()=>Math.max(W*3,1800);
+const AMMO=12,HERD=12,FULL=30,CLOCK=60;
 function startFeed(){
-  const n=6;
-  feed={cam:0,time:75+shields*5,ammo:AMMO,reload:0,shots:[],puffs:[],camels:Array.from({length:n},(_,i)=>({u:(i+.5)/n,d:[0,.55,.25,.8,.4,.65][i],fed:0,dir:i%2?1:-1,chew:0}))};
-  feed.bonus=shields*5;mx=W/2;my=H*.55;mode='feed';hide();
+  const n=HERD;
+  feed={cam:0,beat:0,time:CLOCK+Math.min(shields,5)*3,ammo:AMMO,reload:0,shots:[],puffs:[],camels:Array.from({length:n},(_,i)=>({u:(i+.5)/n,d:[0,.55,.25,.8,.4,.65,.1,.7,.3,.5,.15,.6][i],fed:0,full:0,dir:i%2?1:-1,chew:0}))};
+  feed.total=feed.time;mx=W/2;my=H*.55;mode='feed';hide();
 }
 const camPos=c=>{const s=(1-c.d*.6)*Math.min(1.25,Math.max(.7,Math.min(W,H)/560));return{s,x:c.u*WORLD()-feed.cam,y:H*.44+(1-c.d)*H*.34}};
-function reload(){if(mode==='feed'&&feed.reload<=0&&feed.ammo<AMMO){feed.reload=1.1;tone(220,.2,'sine')}}
+function reload(){if(mode==='feed'&&feed.reload<=0&&feed.ammo<AMMO){feed.reload=.8;tone(220,.2,'sine')}}
 function shoot(x,y){
   const f=feed;if(mode!=='feed'||f.reload>0)return;
   if(Math.hypot(x-60,y-(H-70))<60){reload();return}
@@ -170,16 +174,19 @@ function updFeed(dt){
   let turn=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
   const edge=mx/W;if(edge>.8)turn+=(edge-.8)*5;if(edge<.2)turn-=(.2-edge)*5;
   f.cam=Math.max(0,Math.min(WORLD()-W,f.cam+turn*W*.8*dt));
-  for(const c of f.camels){c.chew-=dt;if(c.fed<3){c.u+=c.dir*dt*(.012+c.d*.018);if(c.u<.05){c.dir=1}if(c.u>.95){c.dir=-1}}}
+  for(const c of f.camels){c.chew-=dt;
+    if(c.fed>=3){c.full-=dt;if(c.full<=0){c.fed=0;sfx.bad();f.warn=2}}
+    if(c.fed<3){c.u+=c.dir*dt*(.012+c.d*.016);if(c.u<.05){c.dir=1}if(c.u>.95){c.dir=-1}}}
   for(const s of f.shots){s.p+=dt*2.4;
     if(s.p>=1){
       const hit=f.camels.slice().sort((a,b)=>a.d-b.d).find(c=>{if(c.fed>=3)return false;const p=camPos(c),dx=(s.wx-f.cam-p.x)*c.dir,dy=s.y-p.y;return dx>-70*p.s&&dx<105*p.s&&dy>-165*p.s&&dy<-35*p.s});
-      if(hit){hit.fed++;hit.chew=.7;sfx.munch();const p=camPos(hit);f.puffs.push({wx:s.wx,y:s.y,l:.9,txt:hit.fed>=3?'Full!':'Munch!'});if(hit.fed>=3)sfx.good()}
+      if(hit){hit.fed++;if(hit.fed>=3)hit.full=FULL;hit.chew=.7;sfx.munch();const p=camPos(hit);f.puffs.push({wx:s.wx,y:s.y,l:.9,txt:hit.fed>=3?'Full!':'Munch!'});if(hit.fed>=3)sfx.good()}
       else f.puffs.push({wx:s.wx,y:s.y,l:.4,txt:'·'});
     }}
-  f.shots=f.shots.filter(s=>s.p<1);f.puffs.forEach(p=>p.l-=dt);f.puffs=f.puffs.filter(p=>p.l>0);
+  f.shots=f.shots.filter(s=>s.p<1);f.puffs.forEach(p=>p.l-=dt);f.puffs=f.puffs.filter(p=>p.l>0);f.warn-=dt;
+  f.beat-=dt;if(f.beat<=0){const k=Math.max(0,f.time/f.total);f.beat=.22+k*.75;tone(70,.12,'sine',.25);tone(55,.14,'sine',.2,.13)}
   if(f.camels.every(c=>c.fed>=3)){mode='pause';sfx.win();show('<h2>The camels are fed!</h2><p>They rise and set out toward the border. One last question at the gate of Egypt.</p>');btn('Answer',()=>ask('The border crossing',ending));}
-  else if(f.time<=0){mode='pause';sfx.bad();show('<h2>The soldiers have arrived!</h2><p>Hide behind the bales and try again. The camels are still hungry.</p>');btn('Try again',startFeed)}
+  else if(f.time<=0){mode='pause';sfx.bad();show('<h2>The soldiers have arrived!</h2><p>Hide behind the bales and try again. The herd wandered off hungry, so you must feed them all again.</p>');btn('Try again',startFeed)}
 }
 function camel(c){
   const {s,x,y}=camPos(c);if(x<-160*s||x>W+160*s)return;
@@ -195,7 +202,7 @@ function camel(c){
   if(full){L(80,-130,89,-129,2,'#222')}else E(85,-130,2.6,2.6,'#222');
   L(-56,-72,-68,-45,4,'#7a5230');
   g.restore();
-  for(let i=0;i<3;i++)E(x-18*s+i*18*s,y-172*s,7*s,7*s,i<c.fed?'#5fd06f':'#0007');
+  for(let i=0;i<3;i++)E(x-18*s+i*18*s,y-172*s,7*s,7*s,i<c.fed?(full&&c.full<7&&Math.sin(t*14)>0?'#ff5a3c':'#5fd06f'):'#0007');
 }
 function fig(x,y,r){E(x,y,r,r*1.15,'#6b2f5c');E(x-r*.3,y-r*.3,r*.3,r*.3,'#c98ab8');L(x,y-r,x+r*.2,y-r*1.6,r*.3,'#4a6b2a')}
 function drawFeed(){
@@ -204,23 +211,25 @@ function drawFeed(){
   for(let i=0;i<9;i++)E(i*330-f.cam*.4,hz+18,230,30+i%3*14,'#b48c58');
   R(0,hz+22,W,H,'#c9a46a');
   for(let i=0;i<40;i++){const x=((i*173-f.cam)%(W+200)+W+200)%(W+200)-100;E(x,hz+40+(i*97%(H*.55)),9,3,'#a9855060')}
-  f.camels.slice().sort((a,b)=>b.d-a.d).forEach(camel);
   // soldiers advance from the horizon as time runs out
-  const near=Math.max(0,1-f.time/(75+f.bonus));
-  for(let i=0;i<5;i++){const s=.15+near*.55,x=W*.5+(i-2)*90*s+off*.3+W*.15;soldier(x,hz+10+near*40,s,t+i);E(x+28*s,hz+10+near*40-150*s,6*s,10*s,'#ffa53a')}
+  const near=Math.max(0,Math.min(1,1-f.time/f.total));
+  for(let i=0;i<7;i++){const s=.2+near*.8,x=W*.5+(i-3)*80*s+off*.15;soldier(x,hz+10+near*70,s,t*1.8+i);E(x+28*s,hz+10+near*70-150*s,6*s,10*s,'#ffa53a')}
+  f.camels.slice().sort((a,b)=>b.d-a.d).forEach(camel);
   for(const s of f.shots){const sx=W*.68,sy=H-60,tx=s.wx-f.cam,p=s.p;fig(sx+(tx-sx)*p,sy+(s.y-sy)*p-Math.sin(p*Math.PI)*H*.1,22-14*p)}
   g.textAlign='center';g.font='bold 20px Georgia';for(const p of f.puffs){g.fillStyle='#fff';g.fillText(p.txt,p.wx-f.cam,p.y-(.9-p.l)*40)}
   // hands and basket
   const bob=Math.sin(t*3)*4,hx=W*.68+(mx-W/2)*.12;
   P([[hx+30,H],[hx+10,H-45+bob],[hx+50,H-62+bob],[hx+120,H]],'#7b5a36');E(hx+24,H-58+bob,24,18,'#d69c70',-.5);
   if(f.ammo>0&&f.reload<=0)fig(hx+10,H-78+bob,18);
-  E(60,H-52,52,30,'#8a5a22');for(let i=0;i<f.ammo;i++)fig(30+(i%5)*15,H-72-(i>4?14:0),8);
+  E(60,H-52,52,30,'#8a5a22');for(let i=0;i<f.ammo;i++)fig(23+(i%6)*15,H-72-(i>5?14:0),7);
   g.fillStyle='#fff';g.font='bold 14px Georgia';g.fillText(f.reload>0?'Filling…':f.ammo?`${f.ammo} figs`:'Tap / R to refill',64,H-10);
   g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(mx,my,14,0,7);g.stroke();L(mx-22,my,mx-7,my,2,'#fff');L(mx+7,my,mx+22,my,2,'#fff');L(mx,my-22,mx,my-7,2,'#fff');L(mx,my+7,mx,my+22,2,'#fff');
-  hud([`Camels fed ${f.camels.filter(c=>c.fed>=3).length}/6`,`Soldiers in ${Math.max(0,Math.ceil(f.time))}s`]);
+  hud([`Camels fed ${f.camels.filter(c=>c.fed>=3).length}/${HERD}`,`Soldiers in ${Math.max(0,Math.ceil(f.time))}s`]);
   // radar of the whole field
   R(W/2-90,40,180,14,'#0008');g.strokeStyle='#f2c14e';g.strokeRect(W/2-90+f.cam/WORLD()*180,40,W/WORLD()*180,14);
-  f.camels.forEach(c=>E(W/2-90+c.u*180,47,3.5,3.5,c.fed>=3?'#5fd06f':'#ff9b6b'));
+  f.camels.forEach(c=>E(W/2-90+c.u*180,47,3.5,3.5,c.fed<3?'#ff9b6b':c.full<7&&Math.sin(t*14)>0?'#fff':'#5fd06f'));
+  if(f.warn>0){g.textAlign='center';g.font='bold 18px Georgia';g.fillStyle='#ffd0c0';g.fillText('A camel is hungry again!',W/2,78)}
+  danger(Math.max(0,1-f.time/20));
 }
 
 // ---------- escape room ----------
@@ -321,7 +330,7 @@ function title(){mode='title';reset();
   card.insertAdjacentHTML('beforeend','<p class="small">The donkey and camels are storytelling tradition and game play; Matthew mentions neither.</p>')}
 function quiz(n){
   if(n<3){ask(`Before you flee: question ${n+1} of 3`,ok=>{if(ok)shields++;quiz(n+1)});return}
-  show(`<h2>“Arise, and flee into Egypt”</h2><p>You have <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble and adds 5 seconds in the camel field.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
+  show(`<h2>“Arise, and flee into Egypt”</h2><p>You have <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble, and up to five add 3 seconds each in the camel field.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
   btn('Run!',startRun)}
 function ending(ok){mode='end';
   show(`<h1>Safe in Egypt</h1><p>The family is out of Herod's reach, where they stayed until his death.</p><p><i>“Out of Egypt I called my son.”</i><br><span class="small">Matthew 2:15, quoting Hosea 11:1</span></p><p>You answered <b>${stats.right}</b> of <b>${stats.asked}</b> questions correctly.</p><p><b>Merry Christmas!</b></p>`);
