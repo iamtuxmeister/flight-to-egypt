@@ -90,22 +90,25 @@ function reset(){stats={right:0,asked:0};shields=0;deck=[]}
 reset();
 
 // ---------- runner ----------
-const GOAL=900;
+const GOAL=1800;
 function startRun(){
-  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:23,obs:[],spawn:12,nextScroll:220,lives:3,hurt:0,gap:1};
+  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:20,clock:0,press:0,beat:0,obs:[],spawn:12,nextScroll:220,lives:3,hurt:0,gap:1};
   mode='run';hide();
 }
 function move(d){if(mode==='run')run.lane=Math.max(-1,Math.min(1,run.lane+d))}
 function jump(){if(mode==='run'&&run.y===0){run.vy=11;run.duck=0;sfx.jump()}}
 function duck(){if(mode==='run'){run.duck=.75;if(run.y>0)run.vy=-14}}
 function updRun(dt){
-  const r=run;r.dist+=r.speed*dt;r.speed=Math.min(37,r.speed+dt*.45);r.hurt-=dt;r.duck-=dt;r.gap=Math.min(1,r.gap+dt*.05);
+  const r=run;r.dist+=r.speed*dt;r.speed=20+24*Math.min(1,r.dist/GOAL);r.hurt-=dt;r.duck-=dt;r.gap=Math.min(1,r.gap+dt*.05);
   r.x+=(r.lane-r.x)*Math.min(1,dt*14);
+  r.clock+=dt;const closing=r.clock%12>=3;
+  r.press=closing?Math.min(1,r.press+dt*.7):Math.max(0,r.press-dt*1.2);
+  r.beat-=dt;if(closing&&r.beat<=0){r.beat=.5-.2*r.dist/GOAL;tone(70,.12,'sine',.22)}
   if(r.y>0||r.vy>0){r.y+=r.vy*dt*3.2;r.vy-=34*dt;if(r.y<=0){r.y=0;r.vy=0}}
   r.spawn-=r.speed*dt;
   if(r.spawn<=0){
     r.spawn=r.speed*(.62+Math.random()*.3);const lanes=shuffle([-1,0,1]);
-    if(r.dist>r.nextScroll&&r.dist<GOAL-60){r.nextScroll+=240;r.obs.push({type:'scroll',lane:lanes[0],z:75})}
+    if(r.dist>r.nextScroll&&r.dist<GOAL-60){r.nextScroll+=400;r.obs.push({type:'scroll',lane:lanes[0],z:75})}
     else{const n=Math.random()<.4?2:1;for(let i=0;i<n;i++)r.obs.push({type:['jar','jar','beam','cart'][Math.random()*4|0],lane:lanes[i],z:75})}
   }
   for(const o of r.obs){const pz=o.z;o.z-=r.speed*dt;
@@ -140,9 +143,10 @@ function drawRun(){
   if(r.hurt<=0||Math.sin(t*30)>0)family(cx+r.x*lw,base-r.y*55*sc,sc*1.15,t,r.duck>0);
   sorted.filter(o=>o.z<=0).forEach(drawObs);
   // soldiers close in at the bottom edge
-  const sy=H+45*sc-(1-r.gap)*55*sc+Math.sin(t*9)*6*sc;
+  const chase=Math.min(1,r.press*.75+(1-r.gap)*.6),sy=H+125*sc-chase*125*sc+Math.sin(t*9)*6*sc;
   soldier(cx+r.x*lw*.6-lw,sy,sc*1.3,t*1.6);soldier(cx+r.x*lw*.6+lw,sy+10,sc*1.3,t*1.6+1);
-  danger(1-r.gap);
+  danger(chase-.2);
+  if(r.press>.5){g.textAlign='center';g.font='bold 18px Georgia';g.fillStyle='#ffd0c0';g.fillText('The soldiers are closing in!',cx,58)}
   hud([`Lives ${'♥'.repeat(r.lives)}`,`Shields ${shields}`,`Caravan in ${Math.max(0,Math.ceil(GOAL-r.dist))} paces`]);
   if(r.dist<90){g.textAlign='center';g.font='15px Georgia';g.fillStyle='#fff';g.fillText('← → change lane · ↑ jump jars · ↓ duck awnings · steer round carts',cx,hz+20,W-20)}
 }
