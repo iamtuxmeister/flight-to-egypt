@@ -172,7 +172,8 @@ function cityGate(r,proj,cx,lw,sc){
   R(cx-w,a.y-h,w*2,pw*.8,'#8a6a42');
 }
 function drawRun(){
-  const r=run,hz=H*.34,cx=W/2,lw=Math.min(W*.27,190),base=H*.86;
+  // keep the oblique angle the same on every screen: lane width and road depth scale together
+  const r=run,cx=W/2,base=H*.86,lw=Math.min(H*.29,W*.31),hz=Math.min(H*.5,Math.max(H*.34,base-lw*1.78));
   sky(hz,t);R(0,hz,W,H-hz,'#b8905a');
   const proj=z=>{const s=14/(14+Math.max(z,-8));return{s,y:hz+(base-hz)*s}};
   const far=proj(90),near=proj(-6);
