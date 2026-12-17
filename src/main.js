@@ -91,34 +91,65 @@ reset();
 
 // ---------- runner ----------
 const GOAL=1800,START=22,TOP=46,CAUGHT=12,GAIN=.5,LOSS=8;
+// ---------- rooftops: the upper level ----------
+const ROOF=9,STAIRS=11,STEP=2.5;
+const under=(p,lane)=>p.lane===lane&&p.z<=0&&p.z+p.len>0;
+const height=p=>p.stairs?Math.min(ROOF,ROOF*-p.z/STAIRS):ROOF;
+const floorAt=lane=>{const p=run.plats.find(q=>under(q,lane));return p?height(p):0};
+function addRoofs(){
+  const r=run,a=(Math.random()*3|0)-1,len=55+Math.random()*25,made=[{lane:a,z:75,len,stairs:true}];
+  // a second roof is only ever the middle lane beside a side lane, so a street lane always stays open
+  if(a!==0&&Math.random()<.7)made.push({lane:0,z:93,len:len-12,stairs:false});
+  r.plats.push(...made);r.roofLanes=made.map(q=>q.lane);r.busy=r.dist+len+28;
+  const top=made[made.length-1];
+  r.obs.push({type:'jar',lane:a,z:75+len*.45,h:ROOF});
+  r.obs.push({type:Math.random()<.35?'scroll':'jar',lane:top.lane,z:top.z+top.len*.8,h:ROOF});
+}
+// a hit drains speed unless a shield takes it; returns true if the soldiers catch you
+function stumble(){
+  const r=run;if(r.hurt>0)return false;sfx.bad();r.hurt=1;if(shields>0)shields--;else r.speed-=LOSS;
+  if(r.speed>=CAUGHT)return false;
+  mode='pause';show('<h2>The soldiers caught up!</h2><p>You slowed down too much. Dodge obstacles to build speed. The speed run clock is still ticking!</p>');btn('Run again',startRun);return true;
+}
 function startRun(){
-  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:START,dodged:0,clock:0,press:0,beat:0,obs:[],spawn:12,nextScroll:220,hurt:0};
+  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:START,dodged:0,plats:[],roofLanes:[],busy:0,nextRoof:70,floor:0,clock:0,press:0,beat:0,obs:[],spawn:12,nextScroll:220,hurt:0};
   mode='run';hide();
 }
-function move(d){if(mode==='run')run.lane=Math.max(-1,Math.min(1,run.lane+d))}
-function jump(){if(mode==='run'&&run.y===0){run.vy=11;run.duck=0;sfx.jump()}}
-function duck(){if(mode==='run'){run.duck=.75;if(run.y>0)run.vy=-14}}
+function move(d){if(mode!=='run')return;const l=Math.max(-1,Math.min(1,run.lane+d));
+  if(floorAt(l)>run.y+STEP){tone(110,.1,'square',.08);return} // a house wall is in the way
+  run.lane=l}
+function jump(){if(mode==='run'&&run.vy<=0&&run.y-run.floor<.1){run.vy=11;run.duck=0;sfx.jump()}}
+function duck(){if(mode==='run'){run.duck=.75;if(run.y>run.floor)run.vy=-14}}
 function updRun(dt){
   const r=run;r.dist+=r.speed*dt;r.hurt-=dt;r.duck-=dt;
   r.x+=(r.lane-r.x)*Math.min(1,dt*14);
   r.clock+=dt;const closing=r.clock%12>=3;
   r.press=closing?Math.min(1,r.press+dt*.7):Math.max(0,r.press-dt*1.2);
   r.beat-=dt;if(closing&&r.beat<=0){r.beat=.5-.2*r.dist/GOAL;tone(70,.12,'sine',.22)}
-  if(r.y>0||r.vy>0){r.y+=r.vy*dt*3.2;r.vy-=34*dt;if(r.y<=0){r.y=0;r.vy=0}}
+  for(const q of r.plats)q.z-=r.speed*dt;
+  r.plats=r.plats.filter(q=>q.z+q.len>-7);
+  let floor=floorAt(r.lane);
+  if(floor>r.y+STEP){ // ran into the front of a house: stumble and swerve into a street lane
+    const open=[r.lane-1,r.lane+1,-r.lane].find(l=>l>=-1&&l<=1&&floorAt(l)<=r.y+STEP);
+    if(open!==undefined){r.lane=open;r.x=open}
+    if(stumble())return;floor=floorAt(r.lane)}
+  if(r.y>floor||r.vy>0){r.y+=r.vy*dt*3.2;r.vy-=34*dt}
+  if(r.y<=floor){r.y=floor;if(r.vy<0)r.vy=0}
+  r.floor=floor;
   r.spawn-=r.speed*dt;
+  if(r.dist>r.nextRoof&&r.dist+190<GOAL){r.nextRoof=r.dist+150;addRoofs();r.spawn=Math.max(r.spawn,14)}
   if(r.spawn<=0&&r.dist+75<GOAL){
-    r.spawn=r.speed*(.62+Math.random()*.3);const lanes=shuffle([-1,0,1]);
-    if(r.dist>r.nextScroll&&r.dist<GOAL-60){r.nextScroll+=400;r.obs.push({type:'scroll',lane:lanes[0],z:75})}
-    else{const n=Math.random()<.4?2:1;for(let i=0;i<n;i++)r.obs.push({type:['jar','jar','beam','cart'][Math.random()*4|0],lane:lanes[i],z:75})}
+    r.spawn=r.speed*(.62+Math.random()*.3);const roofed=r.dist<r.busy,lanes=shuffle([-1,0,1]).filter(l=>!roofed||!r.roofLanes.includes(l));
+    if(r.dist>r.nextScroll&&r.dist<GOAL-60){r.nextScroll+=400;r.obs.push({type:'scroll',lane:lanes[0],z:75,h:0})}
+    else{const n=Math.random()<.4?2:1;for(let i=0;i<Math.min(n,lanes.length);i++)r.obs.push({type:['jar','jar','beam','cart'][Math.random()*(roofed?3:4)|0],lane:lanes[i],z:75,h:0})}
   }
   for(const o of r.obs){const pz=o.z;o.z-=r.speed*dt;
     if(pz>0&&o.z<=0){
-      const touching=Math.abs(o.lane-r.x)<.55;
-      if(o.type==='scroll'){if(!touching)continue;mode='pause';r.obs=r.obs.filter(q=>q!==o&&q.z>18);ask('A scroll! Answer for a shield',ok=>{if(ok)shields++;mode='run';hide()});return}
-      const clear=!touching||(o.type==='jar'&&r.y>.9)||(o.type==='beam'&&r.duck>0);
-      if(clear){r.dodged++;r.speed=Math.min(TOP,r.speed+GAIN)}
-      else if(r.hurt<=0){sfx.bad();r.hurt=1;if(shields>0)shields--;else r.speed-=LOSS;
-        if(r.speed<CAUGHT){mode='pause';show('<h2>The soldiers caught up!</h2><p>You slowed down too much. Dodge obstacles to build speed. The speed run clock is still ticking!</p>');btn('Run again',startRun);return}}
+      const touching=Math.abs(o.lane-r.x)<.55,d=r.y-o.h,level=d>-4&&d<7;
+      if(o.type==='scroll'){if(!touching||!level)continue;mode='pause';r.obs=r.obs.filter(q=>q!==o&&q.z>18);ask('A scroll! Answer for a shield',ok=>{if(ok)shields++;mode='run';hide()});return}
+      const clear=!touching||!level||(o.type==='jar'&&d>.9)||(o.type==='beam'&&r.duck>0);
+      if(clear){r.dodged++;r.speed=Math.min(TOP,r.speed+GAIN*(o.h?2:1))}
+      else if(stumble())return;
     }
   }
   r.obs=r.obs.filter(o=>o.z>-6);
@@ -159,15 +190,33 @@ function drawRun(){
   g.globalAlpha=1;
   const sc=lw/150;
   const edge=GOAL-r.dist<600?edgeZ(r):Infinity;
-  const drawObs=o=>{const a=proj(o.z),s=a.s*sc,x=cx+o.lane*lw*a.s,y=a.y;
+  const drawObs=o=>{const a=proj(o.z),s=a.s*sc,x=cx+o.lane*lw*a.s,y=a.y-o.h*20*s;
     if(o.type==='jar'){for(const d of[-28,6,34]){E(x+d*s,y-24*s,19*s,26*s,'#a5532f');R(x+d*s-9*s,y-56*s,18*s,10*s,'#8a4022')}}
     else if(o.type==='beam'){R(x-62*s,y-140*s,10*s,140*s,'#5b3b1f');R(x+52*s,y-140*s,10*s,140*s,'#5b3b1f');R(x-66*s,y-145*s,132*s,20*s,'#6e4a28');P([[x-62*s,y-125*s],[x+62*s,y-125*s],[x+50*s,y-72*s],[x-50*s,y-72*s]],'#8c2f3d')}
     else if(o.type==='cart'){R(x-55*s,y-95*s,110*s,60*s,'#7a5230');E(x,y-100*s,55*s,30*s,'#d9b34a');for(const d of[-48,48]){E(x+d*s,y-28*s,14*s,28*s,'#3d2814')}}
     else{const yy=y-60*s+Math.sin(t*5)*6*s;E(x,yy,45*s,45*s,'#fff3b055');R(x-24*s,yy-18*s,48*s,36*s,'#f6ead0');R(x-30*s,yy-22*s,9*s,44*s,'#8a5a22');R(x+21*s,yy-22*s,9*s,44*s,'#8a5a22');for(const d of[-8,0,8])L(x-14*s,yy+d*s,x+14*s,yy+d*s,2*s,'#6a4a2a')}};
-  const sorted=r.obs.slice().sort((a,b)=>b.z-a.z);
-  sorted.filter(o=>o.z>0).forEach(drawObs);
-  if(r.hurt<=0||Math.sin(t*30)>0)family(cx+r.x*lw,base-r.y*20*sc,sc*1.15,t,r.duck>0,r.y*20*sc);
-  sorted.filter(o=>o.z<=0).forEach(drawObs);
+  const drawRoof=q=>{
+    const z0=Math.max(q.z,-7),z1=Math.min(q.z+q.len,q.z>90?q.z+q.len:120);
+    const pt=(z,off,h)=>{const a=proj(z);return[cx+(q.lane+off)*lw*a.s,a.y-h*20*a.s*sc]};
+    const hAt=z=>q.stairs?Math.min(ROOF,ROOF*Math.max(0,z-q.z)/STAIRS):ROOF;
+    const cuts=[z0];if(q.stairs&&q.z+STAIRS>z0)cuts.push(q.z+STAIRS);cuts.push(z1);
+    for(let i=cuts.length-2;i>=0;i--){const n=cuts[i],f=cuts[i+1];
+      for(const side of[-.46,.46])if(q.lane===0||Math.sign(side)!==Math.sign(q.lane))P([pt(n,side,0),pt(f,side,0),pt(f,side,hAt(f)),pt(n,side,hAt(n))],'#8f6f48');
+      for(const h of[3,6])for(const side of[-.46,.46])if((q.lane===0||Math.sign(side)!==Math.sign(q.lane))&&hAt(n)>h)L(...pt(n,side,h),...pt(f,side,h),Math.max(1,2*proj(n).s),'#0003');
+      P([pt(n,-.46,hAt(n)),pt(n,.46,hAt(n)),pt(f,.46,hAt(f)),pt(f,-.46,hAt(f))],n<q.z+STAIRS&&q.stairs?'#c2a074':'#c4744a');
+      for(const side of[-.46,.46])L(...pt(n,side,hAt(n)),...pt(f,side,hAt(f)),Math.max(1,3*proj(n).s),'#6e4a28')}
+    if(q.z<=-7&&z0<z1)P([pt(z0,-.46,0),pt(z0,.46,0),pt(z0,.46,hAt(z0)),pt(z0,-.46,hAt(z0))],'#7d5f3c');
+    if(q.stairs){for(let k=0;k<8;k++){const z=q.z+STAIRS*k/8;if(z>-7)L(...pt(z,-.46,hAt(z)),...pt(z,.46,hAt(z)),Math.max(1,4*proj(z).s),'#7a5a36')}}
+    else if(q.z>-7){P([pt(q.z,-.46,0),pt(q.z,.46,0),pt(q.z,.46,ROOF),pt(q.z,-.46,ROOF)],'#b8955f');
+      P([pt(q.z,-.14,0),pt(q.z,.14,0),pt(q.z,.14,4.5),pt(q.z,-.14,4.5)],'#4b3421');
+      for(const w of[-.3,.3])P([pt(q.z,w-.07,5.5),pt(q.z,w+.07,5.5),pt(q.z,w+.07,7.3),pt(q.z,w-.07,7.3)],'#f2c14e');
+      L(...pt(q.z,-.46,ROOF),...pt(q.z,.46,ROOF),Math.max(2,9*proj(q.z).s),'#6e4a28')}
+  };
+  const items=[...r.obs.map(o=>({key:o.z,o})),...r.plats.map(q=>({key:q.z+q.len,q}))].sort((a,b)=>b.key-a.key);
+  const paint=i=>i.o?drawObs(i.o):drawRoof(i.q);
+  items.filter(i=>i.q||i.o.z>0).forEach(paint);
+  if(r.hurt<=0||Math.sin(t*30)>0)family(cx+r.x*lw,base-r.y*20*sc,sc*1.15,t,r.duck>0,(r.y-r.floor)*20*sc);
+  items.filter(i=>i.o&&i.o.z<=0).forEach(paint);
   // soldiers close in at the bottom edge
   const slow=Math.max(0,Math.min(1,(30-r.speed)/(30-CAUGHT))),chase=Math.min(1,r.press*.4+slow*.85),sy=H+125*sc-chase*125*sc+Math.sin(t*9)*6*sc;
   soldier(cx+r.x*lw*.6-lw,sy,sc*1.3,t*1.6);soldier(cx+r.x*lw*.6+lw,sy+10,sc*1.3,t*1.6+1);
@@ -175,7 +224,7 @@ function drawRun(){
   if(r.press>.5||r.speed-LOSS<CAUGHT){g.textAlign='center';g.font='bold 18px Georgia';g.fillStyle='#ffd0c0';g.fillText(r.speed-LOSS<CAUGHT&&!shields?'One more hit and they have you!':'The soldiers are closing in!',cx,58)}
   hud([`Speed ${Math.round(r.speed)}${r.speed-LOSS<CAUGHT&&!shields?' ⚠':''}`,`Shields ${shields}`,`Caravan in ${Math.max(0,Math.ceil(GOAL-r.dist))} paces`]);
   if(GOAL-r.dist<500){g.textAlign='center';g.font='bold 17px Georgia';g.fillStyle='#fff';g.fillText('Open desert ahead: the caravan is in sight!',cx,84,W-20)}
-  if(r.dist<90){g.textAlign='center';g.font='15px Georgia';g.fillStyle='#fff';g.fillText('← → change lane · ↑ jump jars · ↓ duck awnings · steer round carts · every dodge adds speed',cx,hz+20,W-20)}
+  if(r.dist<90){g.textAlign='center';g.font='15px Georgia';g.fillStyle='#fff';g.fillText('← → change lane · ↑ jump jars · ↓ duck awnings · steer round carts · take the stairs to the rooftops',cx,hz+20,W-20)}
 }
 function hud(items){g.font=`bold ${Math.min(17,W/26)}px Georgia`;g.textAlign='left';R(0,0,W,34,'#0009');g.fillStyle='#f6ead0';items.forEach((s,i)=>g.fillText(s,10+i*(W-20)/items.length,23,(W-30)/items.length))}
 
@@ -373,7 +422,7 @@ function title(){mode='title';reset();
   card.insertAdjacentHTML('beforeend','<p class="small">The donkey and camels are storytelling tradition and game play; Matthew mentions neither.</p>')}
 function quiz(n){
   if(n<3){ask(`Before you flee: question ${n+1} of 3`,ok=>{if(ok)shields++;quiz(n+1)});return}
-  show(`<h2>“Arise, and flee into Egypt”</h2><p>You have <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble, and up to five add 3 seconds each in the camel field.</p><p>Every obstacle you dodge makes you faster. Every hit slows you down, and if you get too slow the soldiers catch you.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
+  show(`<h2>“Arise, and flee into Egypt”</h2><p>You have <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble, and up to five add 3 seconds each in the camel field.</p><p><b>Run up the stairs to the rooftops</b>, where every dodge counts double. Hop from roof to roof, or step off to drop to the street.</p><p>Every obstacle you dodge makes you faster. Every hit slows you down, and if you get too slow the soldiers catch you.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
   btn('Run!',startRun)}
 function ending(ok){mode='end';
   const record=stopClock();
