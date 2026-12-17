@@ -97,13 +97,10 @@ const under=(p,lane)=>p.lane===lane&&p.z<=0&&p.z+p.len>0;
 const height=p=>p.stairs?Math.min(ROOF,ROOF*-p.z/STAIRS):ROOF;
 const floorAt=lane=>{const p=run.plats.find(q=>under(q,lane));return p?height(p):0};
 function addRoofs(){
-  const r=run,a=(Math.random()*3|0)-1,len=55+Math.random()*25,made=[{lane:a,z:75,len,stairs:true}];
-  // a second roof is only ever the middle lane beside a side lane, so a street lane always stays open
-  if(a!==0&&Math.random()<.7)made.push({lane:0,z:93,len:len-12,stairs:false});
-  r.plats.push(...made);r.roofLanes=made.map(q=>q.lane);r.busy=r.dist+len+28;
-  const top=made[made.length-1];
+  const r=run,a=(Math.random()*3|0)-1,len=55+Math.random()*25;
+  r.plats.push({lane:a,z:75,len,stairs:true});r.roofLanes=[a];r.busy=r.dist+len+28;
   r.obs.push({type:'jar',lane:a,z:75+len*.45,h:ROOF});
-  r.obs.push({type:Math.random()<.35?'scroll':'jar',lane:top.lane,z:top.z+top.len*.8,h:ROOF});
+  r.obs.push({type:Math.random()<.35?'scroll':'jar',lane:a,z:75+len*.8,h:ROOF});
 }
 // a hit drains speed unless a shield takes it; returns true if the soldiers catch you
 function stumble(){
@@ -137,7 +134,7 @@ function updRun(dt){
   if(r.y<=floor){r.y=floor;if(r.vy<0)r.vy=0}
   r.floor=floor;
   r.spawn-=r.speed*dt;
-  if(r.dist>r.nextRoof&&r.dist+190<GOAL){r.nextRoof=r.dist+150;addRoofs();r.spawn=Math.max(r.spawn,14)}
+  if(!r.plats.length&&r.dist>r.nextRoof&&r.dist+190<GOAL){r.nextRoof=r.dist+150;addRoofs();r.spawn=Math.max(r.spawn,14)}
   if(r.spawn<=0&&r.dist+75<GOAL){
     r.spawn=r.speed*(.62+Math.random()*.3);const roofed=r.dist<r.busy,lanes=shuffle([-1,0,1]).filter(l=>!roofed||!r.roofLanes.includes(l));
     if(r.dist>r.nextScroll&&r.dist<GOAL-60){r.nextScroll+=400;r.obs.push({type:'scroll',lane:lanes[0],z:75,h:0})}
@@ -422,7 +419,7 @@ function title(){mode='title';reset();
   card.insertAdjacentHTML('beforeend','<p class="small">The donkey and camels are storytelling tradition and game play; Matthew mentions neither.</p>')}
 function quiz(n){
   if(n<3){ask(`Before you flee: question ${n+1} of 3`,ok=>{if(ok)shields++;quiz(n+1)});return}
-  show(`<h2>“Arise, and flee into Egypt”</h2><p>You have <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble, and up to five add 3 seconds each in the camel field.</p><p><b>Run up the stairs to the rooftops</b>, where every dodge counts double. Hop from roof to roof, or step off to drop to the street.</p><p>Every obstacle you dodge makes you faster. Every hit slows you down, and if you get too slow the soldiers catch you.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
+  show(`<h2>“Arise, and flee into Egypt”</h2><p>You have <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble, and up to five add 3 seconds each in the camel field.</p><p><b>Run up the stairs to the rooftops</b>, where every dodge counts double. Step off the side to drop back to the street.</p><p>Every obstacle you dodge makes you faster. Every hit slows you down, and if you get too slow the soldiers catch you.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
   btn('Run!',startRun)}
 function ending(ok){mode='end';
   const record=stopClock();

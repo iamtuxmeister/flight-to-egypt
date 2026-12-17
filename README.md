@@ -26,3 +26,7 @@ Import this repository at https://vercel.com/new. Vercel detects Vite (build com
 
 - Game logic and trivia questions (the `Q` list): `src/main.js`
 - Menu styling: `src/style.css`
+
+## Caching
+
+Each build adds a new random `?v=` key to the script and stylesheet URLs (`vite.config.js`), and `vercel.json` tells browsers to check for a new page on every visit.
