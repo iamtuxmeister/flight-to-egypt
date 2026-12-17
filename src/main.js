@@ -106,7 +106,7 @@ function updRun(dt){
   r.beat-=dt;if(closing&&r.beat<=0){r.beat=.5-.2*r.dist/GOAL;tone(70,.12,'sine',.22)}
   if(r.y>0||r.vy>0){r.y+=r.vy*dt*3.2;r.vy-=34*dt;if(r.y<=0){r.y=0;r.vy=0}}
   r.spawn-=r.speed*dt;
-  if(r.spawn<=0){
+  if(r.spawn<=0&&r.dist+75<GOAL){
     r.spawn=r.speed*(.62+Math.random()*.3);const lanes=shuffle([-1,0,1]);
     if(r.dist>r.nextScroll&&r.dist<GOAL-60){r.nextScroll+=400;r.obs.push({type:'scroll',lane:lanes[0],z:75})}
     else{const n=Math.random()<.4?2:1;for(let i=0;i<n;i++)r.obs.push({type:['jar','jar','beam','cart'][Math.random()*4|0],lane:lanes[i],z:75})}
@@ -124,6 +124,23 @@ function updRun(dt){
   r.obs=r.obs.filter(o=>o.z>-6);
   if(r.dist>=GOAL){mode='pause';sfx.win();show('<h2>You reached the caravan!</h2><p>A camel train can carry the family across the desert, but the camels are hungry and will not move. <b>Feed them all</b> before the soldiers arrive.</p><p class="small">Move the mouse or drag to look around (A and D also turn). Click or tap a camel to throw figs at it. Each of the 12 camels needs three. <b>A fed camel gets hungry again after 30 seconds</b>, so all 12 must be full at once. Aim a little high for far camels. When your basket is empty, press R or tap the basket.</p>');btn('Feed the camels',startFeed)}
 }
+// depth of the city's edge; compressed so it shows from far off and arrives exactly at the finish
+const edgeZ=r=>Math.max(0,GOAL-r.dist)*.3;
+function openDesert(r,proj,hz,cx,lw,sc){
+  const e=edgeZ(r),a=proj(e);
+  const gr=g.createLinearGradient(0,hz,0,a.y);gr.addColorStop(0,'#d9a867');gr.addColorStop(1,'#e8cf98');R(0,hz,W,a.y-hz,gr);
+  const k=Math.max(a.s,.12);
+  for(let i=-3;i<=3;i++)E(cx+i*W*.2,hz+2,W*.16,(10+(i&1)*12)*(1+k),'#c99a5e');
+  R(0,hz+2,W,Math.max(0,a.y-hz-2),gr);
+  // tents, a palm and the camels, nearest drawn last
+  const at=(z,off)=>{const q=proj(e+z);return{x:cx+off*lw*q.s,y:q.y,s:q.s*sc}};
+  for(const off of[-3.1,3.2]){const p=at(14,off);P([[p.x-80*p.s,p.y],[p.x,p.y-105*p.s],[p.x+80*p.s,p.y]],'#8c2f3d');P([[p.x-20*p.s,p.y],[p.x,p.y-60*p.s],[p.x+20*p.s,p.y]],'#3d2814')}
+  [[18,-1.9,1],[14,1.5,-1],[9,-.7,1],[7,2.2,-1],[5,.5,-1]].forEach(([z,off,d],i)=>{const p=at(z,off);camelBody(p.x,p.y,p.s*1.3,d,Math.sin(t*2+i)*2,false,0)});
+  // city gate marking where the road ends
+  const w=lw*1.75*a.s,h=330*a.s*sc,pw=34*a.s*sc;
+  for(const d of[-1,1]){R(cx+d*w-pw/2,a.y-h,pw,h,'#a88558');R(cx+d*w-pw*.75,a.y-h-pw*.6,pw*1.5,pw*.6,'#8a6a42')}
+  R(cx-w,a.y-h,w*2,pw*.8,'#8a6a42');
+}
 function drawRun(){
   const r=run,hz=H*.34,cx=W/2,lw=Math.min(W*.27,190),base=H*.86;
   sky(hz,t);R(0,hz,W,H-hz,'#b8905a');
@@ -131,10 +148,12 @@ function drawRun(){
   const far=proj(90),near=proj(-6);
   P([[cx-lw*1.6*far.s,far.y],[cx+lw*1.6*far.s,far.y],[cx+lw*1.6*near.s,near.y],[cx-lw*1.6*near.s,near.y]],'#d6bd8c');
   for(let z=90-(r.dist%6);z>-4;z-=6){const a=proj(z);L(cx-lw*1.6*a.s,a.y,cx+lw*1.6*a.s,a.y,2*a.s,'#b99b69')}
-  for(let i=8;i>=0;i--){const z=i*12-(r.dist%12),a=proj(z);for(const d of[-1,1]){const x=cx+d*lw*2.4*a.s,s=a.s*lw/150;
+  if(GOAL-r.dist<600)openDesert(r,proj,hz,cx,lw,lw/150);
+  for(let i=8;i>=0;i--){const z=i*12-(r.dist%12),a=proj(z);if(GOAL-r.dist<600&&z>edgeZ(r))continue;for(const d of[-1,1]){const x=cx+d*lw*2.4*a.s,s=a.s*lw/150;
     if((i+Math.floor(r.dist/12))%2){R(x-55*s,a.y-150*s,110*s,150*s,'#c7a676');R(x-60*s,a.y-160*s,120*s,12*s,'#a88558');R(x-15*s,a.y-60*s,30*s,60*s,'#4b3421');R(x-35*s,a.y-120*s,22*s,26*s,'#f2c14e')}
     else{L(x,a.y,x+d*14*s,a.y-150*s,12*s,'#6b4a2a');for(let k=0;k<6;k++)E(x+d*14*s+Math.cos(k)*34*s,a.y-150*s+Math.sin(k)*18*s,38*s,9*s,'#3f6b3a',k)}}}
   const sc=lw/150;
+  const edge=GOAL-r.dist<600?edgeZ(r):Infinity;
   const drawObs=o=>{const a=proj(o.z),s=a.s*sc,x=cx+o.lane*lw*a.s,y=a.y;
     if(o.type==='jar'){for(const d of[-28,6,34]){E(x+d*s,y-24*s,19*s,26*s,'#a5532f');R(x+d*s-9*s,y-56*s,18*s,10*s,'#8a4022')}}
     else if(o.type==='beam'){R(x-62*s,y-140*s,10*s,140*s,'#5b3b1f');R(x+52*s,y-140*s,10*s,140*s,'#5b3b1f');R(x-66*s,y-145*s,132*s,20*s,'#6e4a28');P([[x-62*s,y-125*s],[x+62*s,y-125*s],[x+50*s,y-72*s],[x-50*s,y-72*s]],'#8c2f3d')}
@@ -150,6 +169,7 @@ function drawRun(){
   danger(chase-.2);
   if(r.press>.5||r.speed-LOSS<CAUGHT){g.textAlign='center';g.font='bold 18px Georgia';g.fillStyle='#ffd0c0';g.fillText(r.speed-LOSS<CAUGHT&&!shields?'One more hit and they have you!':'The soldiers are closing in!',cx,58)}
   hud([`Speed ${Math.round(r.speed)}${r.speed-LOSS<CAUGHT&&!shields?' ⚠':''}`,`Shields ${shields}`,`Caravan in ${Math.max(0,Math.ceil(GOAL-r.dist))} paces`]);
+  if(GOAL-r.dist<500){g.textAlign='center';g.font='bold 17px Georgia';g.fillStyle='#fff';g.fillText('Open desert ahead: the caravan is in sight!',cx,84,W-20)}
   if(r.dist<90){g.textAlign='center';g.font='15px Georgia';g.fillStyle='#fff';g.fillText('← → change lane · ↑ jump jars · ↓ duck awnings · steer round carts · every dodge adds speed',cx,hz+20,W-20)}
 }
 function hud(items){g.font=`bold ${Math.min(17,W/26)}px Georgia`;g.textAlign='left';R(0,0,W,34,'#0009');g.fillStyle='#f6ead0';items.forEach((s,i)=>g.fillText(s,10+i*(W-20)/items.length,23,(W-30)/items.length))}
@@ -194,20 +214,22 @@ function updFeed(dt){
   if(f.camels.every(c=>c.fed>=3)){mode='pause';sfx.win();show('<h2>The camels are fed!</h2><p>They rise and set out toward the border. One last question at the gate of Egypt.</p>');btn('Answer',()=>ask('The border crossing',ending));}
   else if(f.time<=0){mode='pause';sfx.bad();show('<h2>The soldiers have arrived!</h2><p>Hide behind the bales and try again. The herd wandered off hungry, so you must feed them all again.</p>');btn('Try again',startFeed)}
 }
-function camel(c){
-  const {s,x,y}=camPos(c);if(x<-160*s||x>W+160*s)return;
-  g.save();g.translate(x,y);g.scale(s*c.dir,s);
-  const full=c.fed>=3,w=full?0:Math.sin(t*5+c.u*20)*7;
+function camelBody(x,y,s,dir,w,full,ch){
+  g.save();g.translate(x,y);g.scale(s*dir,s);
   E(0,2,75,10,'#0003');
   [[-40,w],[-22,-w],[24,w],[42,-w]].forEach(([o,a])=>L(o,-60,o+a,-3,9,'#9a6b3c'));
   E(0,-68,58,27,'#bd8a52');E(-8,-92,28,24,'#bd8a52');
   R(-30,-96,42,30,'#8c2f3d');R(-30,-72,42,5,'#f2c14e');
   L(48,-70,72,-118,18,'#bd8a52');
-  const ch=c.chew>0?Math.sin(t*30)*3:0;
   E(84,-126,21,13,'#bd8a52',.2);E(98,-119+ch,10,7,'#a87746');E(72,-141,4,9,'#9a6b3c',-.3);
   if(full){L(80,-130,89,-129,2,'#222')}else E(85,-130,2.6,2.6,'#222');
   L(-56,-72,-68,-45,4,'#7a5230');
   g.restore();
+}
+function camel(c){
+  const {s,x,y}=camPos(c);if(x<-160*s||x>W+160*s)return;
+  const full=c.fed>=3;
+  camelBody(x,y,s,c.dir,full?0:Math.sin(t*5+c.u*20)*7,full,c.chew>0?Math.sin(t*30)*3:0);
   for(let i=0;i<3;i++)E(x-18*s+i*18*s,y-172*s,7*s,7*s,i<c.fed?(full&&c.full<7&&Math.sin(t*14)>0?'#ff5a3c':'#5fd06f'):'#0007');
 }
 function fig(x,y,r){E(x,y,r,r*1.15,'#6b2f5c');E(x-r*.3,y-r*.3,r*.3,r*.3,'#c98ab8');L(x,y-r,x+r*.2,y-r*1.6,r*.3,'#4a6b2a')}
