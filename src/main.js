@@ -134,9 +134,11 @@ function openDesert(r,proj,hz,cx,lw,sc){
   R(0,hz+2,W,Math.max(0,a.y-hz-2),gr);
   // tents, a palm and the camels, nearest drawn last
   const at=(z,off)=>{const q=proj(e+z);return{x:cx+off*lw*q.s,y:q.y,s:q.s*sc}};
-  for(const off of[-3.1,3.2]){const p=at(14,off);P([[p.x-80*p.s,p.y],[p.x,p.y-105*p.s],[p.x+80*p.s,p.y]],'#8c2f3d');P([[p.x-20*p.s,p.y],[p.x,p.y-60*p.s],[p.x+20*p.s,p.y]],'#3d2814')}
-  [[18,-1.9,1],[14,1.5,-1],[9,-.7,1],[7,2.2,-1],[5,.5,-1]].forEach(([z,off,d],i)=>{const p=at(z,off);camelBody(p.x,p.y,p.s*1.3,d,Math.sin(t*2+i)*2,false,0)});
-  // city gate marking where the road ends
+  for(const off of[-5,5.1]){const p=at(14,off);P([[p.x-80*p.s,p.y],[p.x,p.y-105*p.s],[p.x+80*p.s,p.y]],'#8c2f3d');P([[p.x-20*p.s,p.y],[p.x,p.y-60*p.s],[p.x+20*p.s,p.y]],'#3d2814')}
+  [[20,-2.6,1],[17,2.7,-1],[11,-3.6,1],[8,2.5,-1],[5,-2.5,1]].forEach(([z,off,d],i)=>{const p=at(z,off);camelBody(p.x,p.y,p.s*1.3,d,Math.sin(t*2+i)*2,false,0)});
+}
+function cityGate(r,proj,cx,lw,sc){
+  const a=proj(edgeZ(r));
   const w=lw*1.75*a.s,h=330*a.s*sc,pw=34*a.s*sc;
   for(const d of[-1,1]){R(cx+d*w-pw/2,a.y-h,pw,h,'#a88558');R(cx+d*w-pw*.75,a.y-h-pw*.6,pw*1.5,pw*.6,'#8a6a42')}
   R(cx-w,a.y-h,w*2,pw*.8,'#8a6a42');
@@ -146,12 +148,15 @@ function drawRun(){
   sky(hz,t);R(0,hz,W,H-hz,'#b8905a');
   const proj=z=>{const s=14/(14+Math.max(z,-8));return{s,y:hz+(base-hz)*s}};
   const far=proj(90),near=proj(-6);
+  const ending=GOAL-r.dist<600;
+  if(ending)openDesert(r,proj,hz,cx,lw,lw/150);
   P([[cx-lw*1.6*far.s,far.y],[cx+lw*1.6*far.s,far.y],[cx+lw*1.6*near.s,near.y],[cx-lw*1.6*near.s,near.y]],'#d6bd8c');
   for(let z=90-(r.dist%6);z>-4;z-=6){const a=proj(z);L(cx-lw*1.6*a.s,a.y,cx+lw*1.6*a.s,a.y,2*a.s,'#b99b69')}
-  if(GOAL-r.dist<600)openDesert(r,proj,hz,cx,lw,lw/150);
-  for(let i=8;i>=0;i--){const z=i*12-(r.dist%12),a=proj(z);if(GOAL-r.dist<600&&z>edgeZ(r))continue;for(const d of[-1,1]){const x=cx+d*lw*2.4*a.s,s=a.s*lw/150;
+  if(ending)cityGate(r,proj,cx,lw,lw/150);
+  for(let i=8;i>=0;i--){const z=i*12-(r.dist%12),a=proj(z);if(ending&&z>edgeZ(r))continue;g.globalAlpha=ending?Math.min(1,(edgeZ(r)-z)/4):1;for(const d of[-1,1]){const x=cx+d*lw*2.4*a.s,s=a.s*lw/150;
     if((i+Math.floor(r.dist/12))%2){R(x-55*s,a.y-150*s,110*s,150*s,'#c7a676');R(x-60*s,a.y-160*s,120*s,12*s,'#a88558');R(x-15*s,a.y-60*s,30*s,60*s,'#4b3421');R(x-35*s,a.y-120*s,22*s,26*s,'#f2c14e')}
     else{L(x,a.y,x+d*14*s,a.y-150*s,12*s,'#6b4a2a');for(let k=0;k<6;k++)E(x+d*14*s+Math.cos(k)*34*s,a.y-150*s+Math.sin(k)*18*s,38*s,9*s,'#3f6b3a',k)}}}
+  g.globalAlpha=1;
   const sc=lw/150;
   const edge=GOAL-r.dist<600?edgeZ(r):Infinity;
   const drawObs=o=>{const a=proj(o.z),s=a.s*sc,x=cx+o.lane*lw*a.s,y=a.y;
