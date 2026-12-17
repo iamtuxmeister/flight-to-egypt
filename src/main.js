@@ -90,16 +90,16 @@ function reset(){stats={right:0,asked:0};shields=0;deck=[]}
 reset();
 
 // ---------- runner ----------
-const GOAL=1800;
+const GOAL=1800,START=22,TOP=46,CAUGHT=12,GAIN=.5,LOSS=8;
 function startRun(){
-  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:20,clock:0,press:0,beat:0,obs:[],spawn:12,nextScroll:220,lives:3,hurt:0,gap:1};
+  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:START,dodged:0,clock:0,press:0,beat:0,obs:[],spawn:12,nextScroll:220,hurt:0};
   mode='run';hide();
 }
 function move(d){if(mode==='run')run.lane=Math.max(-1,Math.min(1,run.lane+d))}
 function jump(){if(mode==='run'&&run.y===0){run.vy=11;run.duck=0;sfx.jump()}}
 function duck(){if(mode==='run'){run.duck=.75;if(run.y>0)run.vy=-14}}
 function updRun(dt){
-  const r=run;r.dist+=r.speed*dt;r.speed=20+24*Math.min(1,r.dist/GOAL);r.hurt-=dt;r.duck-=dt;r.gap=Math.min(1,r.gap+dt*.05);
+  const r=run;r.dist+=r.speed*dt;r.hurt-=dt;r.duck-=dt;
   r.x+=(r.lane-r.x)*Math.min(1,dt*14);
   r.clock+=dt;const closing=r.clock%12>=3;
   r.press=closing?Math.min(1,r.press+dt*.7):Math.max(0,r.press-dt*1.2);
@@ -112,11 +112,13 @@ function updRun(dt){
     else{const n=Math.random()<.4?2:1;for(let i=0;i<n;i++)r.obs.push({type:['jar','jar','beam','cart'][Math.random()*4|0],lane:lanes[i],z:75})}
   }
   for(const o of r.obs){const pz=o.z;o.z-=r.speed*dt;
-    if(pz>0&&o.z<=0&&Math.abs(o.lane-r.x)<.55){
-      if(o.type==='scroll'){mode='pause';r.obs=r.obs.filter(q=>q!==o&&q.z>18);ask('A scroll! Answer for a shield',ok=>{if(ok)shields++;mode='run';hide()});return}
-      const clear=(o.type==='jar'&&r.y>.9)||(o.type==='beam'&&r.duck>0);
-      if(!clear&&r.hurt<=0){sfx.bad();r.hurt=1.3;if(shields>0)shields--;else{r.lives--;r.gap=Math.max(0,r.gap-.5)}
-        if(r.lives<=0){mode='pause';show('<h2>The soldiers caught up!</h2><p>Take courage and try the road again. Any shields you have left stay with you.</p>');btn('Run again',startRun);return}}
+    if(pz>0&&o.z<=0){
+      const touching=Math.abs(o.lane-r.x)<.55;
+      if(o.type==='scroll'){if(!touching)continue;mode='pause';r.obs=r.obs.filter(q=>q!==o&&q.z>18);ask('A scroll! Answer for a shield',ok=>{if(ok)shields++;mode='run';hide()});return}
+      const clear=!touching||(o.type==='jar'&&r.y>.9)||(o.type==='beam'&&r.duck>0);
+      if(clear){r.dodged++;r.speed=Math.min(TOP,r.speed+GAIN)}
+      else if(r.hurt<=0){sfx.bad();r.hurt=1;if(shields>0)shields--;else r.speed-=LOSS;
+        if(r.speed<CAUGHT){mode='pause';show('<h2>The soldiers caught up!</h2><p>You slowed down too much. Dodge obstacles to build speed. The speed run clock is still ticking!</p>');btn('Run again',startRun);return}}
     }
   }
   r.obs=r.obs.filter(o=>o.z>-6);
@@ -143,12 +145,12 @@ function drawRun(){
   if(r.hurt<=0||Math.sin(t*30)>0)family(cx+r.x*lw,base-r.y*20*sc,sc*1.15,t,r.duck>0,r.y*20*sc);
   sorted.filter(o=>o.z<=0).forEach(drawObs);
   // soldiers close in at the bottom edge
-  const chase=Math.min(1,r.press*.75+(1-r.gap)*.6),sy=H+125*sc-chase*125*sc+Math.sin(t*9)*6*sc;
+  const slow=Math.max(0,Math.min(1,(30-r.speed)/(30-CAUGHT))),chase=Math.min(1,r.press*.4+slow*.85),sy=H+125*sc-chase*125*sc+Math.sin(t*9)*6*sc;
   soldier(cx+r.x*lw*.6-lw,sy,sc*1.3,t*1.6);soldier(cx+r.x*lw*.6+lw,sy+10,sc*1.3,t*1.6+1);
   danger(chase-.2);
-  if(r.press>.5){g.textAlign='center';g.font='bold 18px Georgia';g.fillStyle='#ffd0c0';g.fillText('The soldiers are closing in!',cx,58)}
-  hud([`Lives ${'♥'.repeat(r.lives)}`,`Shields ${shields}`,`Caravan in ${Math.max(0,Math.ceil(GOAL-r.dist))} paces`]);
-  if(r.dist<90){g.textAlign='center';g.font='15px Georgia';g.fillStyle='#fff';g.fillText('← → change lane · ↑ jump jars · ↓ duck awnings · steer round carts',cx,hz+20,W-20)}
+  if(r.press>.5||r.speed-LOSS<CAUGHT){g.textAlign='center';g.font='bold 18px Georgia';g.fillStyle='#ffd0c0';g.fillText(r.speed-LOSS<CAUGHT&&!shields?'One more hit and they have you!':'The soldiers are closing in!',cx,58)}
+  hud([`Speed ${Math.round(r.speed)}${r.speed-LOSS<CAUGHT&&!shields?' ⚠':''}`,`Shields ${shields}`,`Caravan in ${Math.max(0,Math.ceil(GOAL-r.dist))} paces`]);
+  if(r.dist<90){g.textAlign='center';g.font='15px Georgia';g.fillStyle='#fff';g.fillText('← → change lane · ↑ jump jars · ↓ duck awnings · steer round carts · every dodge adds speed',cx,hz+20,W-20)}
 }
 function hud(items){g.font=`bold ${Math.min(17,W/26)}px Georgia`;g.textAlign='left';R(0,0,W,34,'#0009');g.fillStyle='#f6ead0';items.forEach((s,i)=>g.fillText(s,10+i*(W-20)/items.length,23,(W-30)/items.length))}
 
@@ -236,11 +238,21 @@ function drawFeed(){
   danger(Math.max(0,1-f.time/20));
 }
 
+// ---------- speed run clock ----------
+const clockEl=document.getElementById('clock');
+let began=0,final=0;
+const fmt=ms=>{const s=Math.floor(ms/100)/10;return `${Math.floor(s/60)}:${(s%60).toFixed(1).padStart(4,'0')}`};
+function startClock(){began=performance.now();final=0;clockEl.hidden=false}
+function stopClock(){final=performance.now()-began;clockEl.textContent=fmt(final);
+  let best=0;try{best=+localStorage.getItem('flight-best')||0;if(!best||final<best)localStorage.setItem('flight-best',final)}catch(e){}
+  return !best||final<best?'A new personal best!':'Your best: '+fmt(best)}
+
 // ---------- escape room ----------
 let room;
 const RW=600,RH=640;
 const view=()=>{const k=Math.min(W/RW,(H-90)/RH);return{k,ox:(W-RW*k)/2,oy:38+(H-90-RH*k)/2}};
 function startRoom(){
+  startClock();
   room={lit:false,has:{},chest:false,mural:false,open:false,time:0,msg:'Joseph wakes from the dream. It is pitch dark. Find the lamp.',px:W/2,py:H/2};
   mode='room';hide();
 }
@@ -334,10 +346,11 @@ function title(){mode='title';reset();
   card.insertAdjacentHTML('beforeend','<p class="small">The donkey and camels are storytelling tradition and game play; Matthew mentions neither.</p>')}
 function quiz(n){
   if(n<3){ask(`Before you flee: question ${n+1} of 3`,ok=>{if(ok)shields++;quiz(n+1)});return}
-  show(`<h2>“Arise, and flee into Egypt”</h2><p>You have <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble, and up to five add 3 seconds each in the camel field.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
+  show(`<h2>“Arise, and flee into Egypt”</h2><p>You have <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble, and up to five add 3 seconds each in the camel field.</p><p>Every obstacle you dodge makes you faster. Every hit slows you down, and if you get too slow the soldiers catch you.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
   btn('Run!',startRun)}
 function ending(ok){mode='end';
-  show(`<h1>Safe in Egypt</h1><p>The family is out of Herod's reach, where they stayed until his death.</p><p><i>“Out of Egypt I called my son.”</i><br><span class="small">Matthew 2:15, quoting Hosea 11:1</span></p><p>You answered <b>${stats.right}</b> of <b>${stats.asked}</b> questions correctly.</p><p><b>Merry Christmas!</b></p>`);
+  const record=stopClock();
+  show(`<h1>Safe in Egypt</h1><p>The family is out of Herod's reach, where they stayed until his death.</p><p><i>“Out of Egypt I called my son.”</i><br><span class="small">Matthew 2:15, quoting Hosea 11:1</span></p><p>You answered <b>${stats.right}</b> of <b>${stats.asked}</b> questions correctly.</p><p>Speed run time: <b>${fmt(final)}</b><br><span class="small">${record}</span></p><p><b>Merry Christmas!</b></p>`);
   btn('Play again',title)}
 
 // ---------- input ----------
@@ -363,6 +376,7 @@ addEventListener('pointerup',e=>{if(mode==='feed'&&down&&down.touch&&!down.moved
 let last=performance.now();
 function loop(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;t+=dt;
+  if(began&&!final)clockEl.textContent=fmt(performance.now()-began);
   if(mode==='room'&&ov.style.display==='none')room.time+=dt;
   if(mode==='run')updRun(dt);else if(mode==='feed')updFeed(dt);
   g.clearRect(0,0,W,H);
@@ -373,5 +387,5 @@ function loop(now){
   requestAnimationFrame(loop);
 }
 const origTitle=title;
-title=function(){run=feed=room=null;origTitle()};
+title=function(){run=feed=room=null;began=final=0;clockEl.hidden=true;origTitle()};
 title();requestAnimationFrame(loop);

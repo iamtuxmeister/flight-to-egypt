@@ -14,4 +14,5 @@ button:hover:not(:disabled),button:focus-visible{background:var(--gold)}
 .opt.ok{background:var(--green);color:#fff}
 .opt.no{background:var(--red);color:#fff}
 .opt:disabled{cursor:default}
+#clock{position:fixed;right:8px;top:40px;z-index:2;background:#000b;color:var(--gold);font:bold 18px ui-monospace,Menlo,Consolas,monospace;padding:4px 9px;border-radius:6px;pointer-events:none}
 #mute{position:fixed;right:8px;bottom:58px;font-size:13px;padding:5px 9px;opacity:.8}
