@@ -71,9 +71,9 @@ function soldier(x,y,s,t){ // feet at x,y; height about 110*s
   L(x+28*s,y-10*s,x+28*s,y-125*s,3*s,'#5a3b1e');P([[x+23*s,y-124*s],[x+28*s,y-145*s],[x+33*s,y-124*s]],'#d8d8d8');
   E(x-24*s,y-58*s,13*s,18*s,'#8c2a20');E(x-24*s,y-58*s,4*s,4*s,'#d8b45a');
 }
-function family(x,y,s,t,duck){ // back view: donkey carrying Mary and child, Joseph beside
+function family(x,y,s,t,duck,lift=0){ // back view: donkey carrying Mary and child, Joseph beside
   const b=Math.sin(t*12)*3*s,k=duck?.62:1;
-  E(x,y+2*s,52*s,9*s,'#0004');
+  const sh=Math.max(.55,1-lift/(250*s));E(x,y+lift+2*s,52*s*sh,9*s*sh,'#0004');
   [-20,-8,8,20].forEach((o,i)=>L(x+o*s,y-36*s*k,x+o*s+Math.sin(t*12+i*2)*5*s,y-3*s,7*s,'#6d655c'));
   E(x,y-48*s*k+b,28*s,23*s,'#8d847a');L(x,y-52*s*k+b,x,y-18*s*k+b,4*s,'#4e463e');
   E(x-7*s,y-96*s*k+b,4*s,13*s,'#7a7168',-.3);E(x+7*s,y-96*s*k+b,4*s,13*s,'#7a7168',.3);
@@ -140,7 +140,7 @@ function drawRun(){
     else{const yy=y-60*s+Math.sin(t*5)*6*s;E(x,yy,45*s,45*s,'#fff3b055');R(x-24*s,yy-18*s,48*s,36*s,'#f6ead0');R(x-30*s,yy-22*s,9*s,44*s,'#8a5a22');R(x+21*s,yy-22*s,9*s,44*s,'#8a5a22');for(const d of[-8,0,8])L(x-14*s,yy+d*s,x+14*s,yy+d*s,2*s,'#6a4a2a')}};
   const sorted=r.obs.slice().sort((a,b)=>b.z-a.z);
   sorted.filter(o=>o.z>0).forEach(drawObs);
-  if(r.hurt<=0||Math.sin(t*30)>0)family(cx+r.x*lw,base-r.y*55*sc,sc*1.15,t,r.duck>0);
+  if(r.hurt<=0||Math.sin(t*30)>0)family(cx+r.x*lw,base-r.y*20*sc,sc*1.15,t,r.duck>0,r.y*20*sc);
   sorted.filter(o=>o.z<=0).forEach(drawObs);
   // soldiers close in at the bottom edge
   const chase=Math.min(1,r.press*.75+(1-r.gap)*.6),sy=H+125*sc-chase*125*sc+Math.sin(t*9)*6*sc;
