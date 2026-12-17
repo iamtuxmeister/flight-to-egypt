@@ -172,17 +172,19 @@ function cityGate(r,proj,cx,lw,sc){
   R(cx-w,a.y-h,w*2,pw*.8,'#8a6a42');
 }
 function drawRun(){
-  // keep the oblique angle the same on every screen: lane width and road depth scale together
-  const r=run,cx=W/2,base=H*.86,lw=Math.min(H*.29,W*.31),hz=Math.min(H*.5,Math.max(H*.34,base-lw*1.78));
+  // high camera: HORIZON sets how far we look down (smaller is more top-down), LANE sets how wide the road spreads.
+  // Both follow the screen's height, so the angle is the same on every screen.
+  const HORIZON=.14,LANE=.22,DEPTH=18;
+  const r=run,cx=W/2,base=H*.86,hz=H*HORIZON,lw=Math.min(H*LANE,W*.27);
   sky(hz,t);R(0,hz,W,H-hz,'#b8905a');
-  const proj=z=>{const s=14/(14+Math.max(z,-8));return{s,y:hz+(base-hz)*s}};
-  const far=proj(90),near=proj(-6);
+  const proj=z=>{const s=DEPTH/(DEPTH+Math.max(z,-8));return{s,y:hz+(base-hz)*s}};
+  const far=proj(600),near=proj(-6);
   const ending=GOAL-r.dist<600;
   if(ending)openDesert(r,proj,hz,cx,lw,lw/150);
   P([[cx-lw*1.6*far.s,far.y],[cx+lw*1.6*far.s,far.y],[cx+lw*1.6*near.s,near.y],[cx-lw*1.6*near.s,near.y]],'#d6bd8c');
-  for(let z=90-(r.dist%6);z>-4;z-=6){const a=proj(z);L(cx-lw*1.6*a.s,a.y,cx+lw*1.6*a.s,a.y,2*a.s,'#b99b69')}
+  for(let z=150-(r.dist%6);z>-4;z-=6){const a=proj(z);L(cx-lw*1.6*a.s,a.y,cx+lw*1.6*a.s,a.y,2*a.s,'#b99b69')}
   if(ending)cityGate(r,proj,cx,lw,lw/150);
-  for(let i=8;i>=0;i--){const z=i*12-(r.dist%12),a=proj(z);if(ending&&z>edgeZ(r))continue;g.globalAlpha=ending?Math.min(1,(edgeZ(r)-z)/4):1;for(const d of[-1,1]){const x=cx+d*lw*2.4*a.s,s=a.s*lw/150;
+  for(let i=18;i>=0;i--){const z=i*12-(r.dist%12),a=proj(z);if(ending&&z>edgeZ(r))continue;g.globalAlpha=ending?Math.min(1,(edgeZ(r)-z)/4):1;for(const d of[-1,1]){const x=cx+d*lw*2.4*a.s,s=a.s*lw/150;
     if((i+Math.floor(r.dist/12))%2){R(x-55*s,a.y-150*s,110*s,150*s,'#c7a676');R(x-60*s,a.y-160*s,120*s,12*s,'#a88558');R(x-15*s,a.y-60*s,30*s,60*s,'#4b3421');R(x-35*s,a.y-120*s,22*s,26*s,'#f2c14e')}
     else{L(x,a.y,x+d*14*s,a.y-150*s,12*s,'#6b4a2a');for(let k=0;k<6;k++)E(x+d*14*s+Math.cos(k)*34*s,a.y-150*s+Math.sin(k)*18*s,38*s,9*s,'#3f6b3a',k)}}}
   g.globalAlpha=1;
@@ -211,7 +213,7 @@ function drawRun(){
       L(...pt(q.z,-.46,ROOF),...pt(q.z,.46,ROOF),Math.max(2,9*proj(q.z).s),'#6e4a28')}
   };
   const items=[...r.obs.map(o=>({key:o.z,o})),...r.plats.map(q=>({key:q.z+q.len,q}))].sort((a,b)=>b.key-a.key);
-  const paint=i=>i.o?drawObs(i.o):drawRoof(i.q);
+  const paint=i=>{g.globalAlpha=Math.max(0,Math.min(1,(76-(i.o||i.q).z)/10));i.o?drawObs(i.o):drawRoof(i.q);g.globalAlpha=1};
   items.filter(i=>i.q||i.o.z>0).forEach(paint);
   if(r.hurt<=0||Math.sin(t*30)>0)family(cx+r.x*lw,base-r.y*20*sc,sc*1.15,t,r.duck>0,(r.y-r.floor)*20*sc);
   items.filter(i=>i.o&&i.o.z<=0).forEach(paint);
