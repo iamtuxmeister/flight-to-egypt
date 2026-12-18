@@ -35,8 +35,8 @@ let deck=[];
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 function nextQ(){if(!deck.length)deck=shuffle(Q.slice());return deck.pop()}
 
-function show(html){card.innerHTML=html;ov.style.display='flex'}
-function hide(){ov.style.display='none';document.activeElement.blur()}
+function show(html){holdClock(true);card.innerHTML=html;ov.style.display='flex'}
+function hide(){holdClock(false);ov.style.display='none';document.activeElement.blur()}
 function btn(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;card.appendChild(b);setTimeout(()=>b.focus(),50);return b}
 function ask(head,done){
   const [q,o,a,ref]=nextQ();
@@ -115,10 +115,10 @@ function addRoofs(){
 function stumble(){
   const r=run;if(r.hurt>0)return false;sfx.bad();r.hurt=1;if(shields>0)shields--;else r.speed-=LOSS;
   if(r.speed>=CAUGHT)return false;
-  mode='pause';show('<h2>The soldiers caught up!</h2><p>You slowed down too much. Dodge obstacles to build speed. The speed run clock is still ticking!</p>');btn('Run again',startRun);return true;
+  mode='pause';show('<h2>The soldiers caught up!</h2><p>You slowed down too much. Dodge obstacles to build speed. </p>');btn('Run again',startRun);return true;
 }
 function startRun(){
-  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:START,dodged:0,plats:[],roofLanes:[],boost:0,bonus:0,note:0,noteText:'',noteGood:true,turn:null,nextTurn:400,corner:null,want:0,sol:[-1,1],busy:0,nextRoof:70,floor:0,clock:0,press:0,beat:0,obs:[],spawn:12,nextScroll:220,hurt:0};
+  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:START,dodged:0,plats:[],roofLanes:[],boost:0,delay:0,bonus:0,note:0,noteText:'',noteGood:true,turn:null,nextTurn:400,corner:null,want:0,sol:[-1,1],busy:0,nextRoof:70,floor:0,clock:0,press:0,beat:0,obs:[],spawn:12,nextScroll:220,hurt:0};
   mode='run';hide();
 }
 function move(d){if(mode!=='run'||run.corner)return;
@@ -142,6 +142,7 @@ function soldierSpots(){
 // turbo is a temporary bonus on top of your earned speed, so it can pass the top speed and wears off cleanly
 function updRun(dt){
   const r=run;if(r.boost>0)r.boost-=dt;if(r.note>0)r.note-=dt;
+  if(r.delay>0){r.delay-=dt;if(r.delay<=0){r.boost=BOOST_TIME;r.note=2;r.noteText='TURBO!';r.noteGood=true}}
   r.bonus=r.boost>0?BOOST:0;r.speed+=r.bonus;
   try{updRun0(dt)}finally{r.speed-=r.bonus}
 }
@@ -179,8 +180,8 @@ function updRun0(dt){
   for(const o of r.obs){const pz=o.z;o.z-=r.speed*dt;
     if(pz>0&&o.z<=0){
       const touching=Math.abs(o.lane-r.x)<.55,d=r.y-o.h,level=d>-4&&d<7;
-      if(o.type==='scroll'){if(!touching||!level)continue;mode='pause';r.obs=r.obs.filter(q=>q!==o&&q.z>18);ask('A scroll! Right: shield and 3s turbo. Wrong: you slow down',ok=>{mode='run';hide();
-        if(ok){shields++;r.boost=BOOST_TIME;r.note=2;r.noteText='TURBO!';r.noteGood=true}
+      if(o.type==='scroll'){if(!touching||!level)continue;mode='pause';r.obs=r.obs.filter(q=>q!==o&&q.z>18);ask('A scroll! Right: shield and 3s turbo (starts 1s after). Wrong: you slow down',ok=>{mode='run';hide();
+        if(ok){shields++;r.delay=1;r.note=1;r.noteText='Correct! Turbo in 1…';r.noteGood=true}
         else{r.speed=Math.max(CAUGHT+1,r.speed-SLOW);r.note=2;r.noteText='Wrong answer: slowed down';r.noteGood=false}});return}
       const clear=!touching||!level||(o.type==='jar'&&d>.9)||(o.type==='beam'&&r.duck>0);
       if(clear){r.dodged++;r.speed=Math.min(TOP+r.bonus,r.speed+GAIN*(o.h?2:1))}
