@@ -723,10 +723,59 @@ function drawRoom(){
   lines.forEach((l,i)=>g.fillText(l,W/2,H-(lines.length>2?38:30)+i*16));
 }
 
+// ---------- leaderboard ----------
+// One shared board, best time per player. Backends, first that works wins:
+//  1. the Claude artifact database (when hosted as an artifact)
+//  2. /api/scores (Vercel function backed by Redis)
+//  3. this browser only (localStorage), so the game still works offline or in dev
+const NAME_KEY='flight-name',LOCAL_KEY='flight-board';
+let player='';try{player=localStorage.getItem(NAME_KEY)||''}catch(e){}
+const cleanName=s=>String(s||'').replace(/[^\p{L}\p{N} _.\-]/gu,'').replace(/\s+/g,' ').trim().slice(0,16);
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),ms))]);
+const localRead=()=>{try{return JSON.parse(localStorage.getItem(LOCAL_KEY)||'{}')}catch(e){return{}}};
+const rank=m=>Object.entries(m).map(([name,time])=>({name,time})).sort((a,b)=>a.time-b.time).slice(0,10);
+const localStore={kind:'device',
+  async top(){return rank(localRead())},
+  async submit(name,time){const m=localRead();if(!(m[name]<=time)){m[name]=time;try{localStorage.setItem(LOCAL_KEY,JSON.stringify(m))}catch(e){}}return rank(m)}};
+const apiStore={kind:'shared',
+  async top(){const r=await withTimeout(fetch('/api/scores',{cache:'no-store'}),6000);if(!r.ok)throw new Error('api '+r.status);const j=await r.json();if(!Array.isArray(j.scores))throw new Error('bad');return j.scores},
+  async submit(name,time){const r=await withTimeout(fetch('/api/scores',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,time})}),6000);if(!r.ok)throw new Error('api '+r.status);return (await r.json()).scores}};
+function dbStore(db){
+  const col=db.collection('scores'),top=async()=>{const s=await col.orderBy('time').limit(10).get();return s.docs.map(d=>d.data()).filter(d=>d&&d.name&&d.time>0).map(d=>({name:String(d.name),time:+d.time}))};
+  return{kind:'shared',top,
+    async submit(name,time){const ref=col.doc(name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'_').slice(0,40)||'player'),old=await ref.get();
+      if(!old.exists||!(old.data().time<=time))await ref.set({name,time,at:Date.now()});return top()}}}
+let storeP=null;
+const getStore=()=>storeP||(storeP=(async()=>{
+  try{if(window.claude&&claude.use){const db=await withTimeout(claude.use('db'),4000);if(db){const s=dbStore(db);await withTimeout(s.top(),6000);return s}}}catch(e){}
+  try{await apiStore.top();return apiStore}catch(e){}
+  return localStore})());
+async function boardTop(){const s=await getStore();try{return{rows:await s.top(),kind:s.kind}}catch(e){return{rows:await localStore.top(),kind:'device'}}}
+async function boardSubmit(name,time){const s=await getStore();try{return{rows:await s.submit(name,time),kind:s.kind}}catch(e){return{rows:await localStore.submit(name,time),kind:'device',failed:true}}}
+function drawBoard(el,res,me){
+  el.textContent='';const rows=res.rows;
+  if(!rows.length){el.textContent='No times yet. Be the first!';return}
+  const ol=document.createElement('ol');ol.style.cssText='text-align:left;max-width:300px;margin:6px auto;padding-left:34px';
+  rows.forEach(r=>{const li=document.createElement('li');li.textContent=`${r.name}  ${fmt(r.time)}`;li.style.cssText='margin:2px 0;font-variant-numeric:tabular-nums';
+    if(r.name===me){li.style.fontWeight='bold';li.style.color='#8c2f3d'}ol.appendChild(li)});
+  el.appendChild(ol);
+  if(res.kind==='device'){const n=document.createElement('div');n.className='small';n.textContent=res.failed?'The shared board could not be reached, so this time is saved on this device only.':'Shared board unavailable here: showing times from this device.';el.appendChild(n)}
+}
+function showBoard(back){
+  show('<h2>Leaderboard</h2><div id="lb">Loading…</div><p class="small">Fastest total time from the first room to the border. Each name keeps its best.</p>');
+  btn('Back',back);
+  boardTop().then(res=>{const el=card.querySelector('#lb');if(el)drawBoard(el,res,player)});
+}
+
 // ---------- flow ----------
 function title(){mode='title';reset();
   show('<h1>Flight to Egypt</h1><p>A Christmas adventure from Matthew 2.<br>Herod is searching for the newborn King. An angel has warned Joseph in a dream. Guide the Holy Family to safety.</p><p><b>1.</b> Escape three locked rooms<br><b>2.</b> Test your knowledge<br><b>3.</b> Flee through Bethlehem<br><b>4.</b> Feed the camels and escape</p>');
-  btn('Begin the journey',startRoom);
+  card.insertAdjacentHTML('beforeend','<p><label>Your name<br><input id="pname" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" style="font:inherit;font-size:20px;padding:8px;width:70%;text-align:center;border:2px solid #8a6a2f;border-radius:8px"></label></p><p id="pnote" class="small">Your name goes on the leaderboard and is remembered for next time.</p>');
+  const pn=card.querySelector('#pname');pn.value=player;
+  const go=()=>{const n=cleanName(pn.value);if(!n){card.querySelector('#pnote').textContent='Please enter a name to begin.';pn.focus();return}
+    player=n;try{localStorage.setItem(NAME_KEY,n)}catch(e){}startRoom()};
+  pn.addEventListener('keydown',e=>{if(e.key==='Enter')go()});
+  btn('Begin the journey',go);btn('Leaderboard',()=>showBoard(title));
   card.insertAdjacentHTML('beforeend','<p class="small">The donkey and camels are storytelling tradition and game play; Matthew mentions neither.</p>')}
 function quiz(n){
   if(n<3){ask(`Before you flee: question ${n+1} of 3`,ok=>{if(ok)shields++;quiz(n+1)});return}
@@ -734,8 +783,10 @@ function quiz(n){
   btn('Run!',startRun)}
 function ending(ok){mode='end';
   const record=stopClock();
-  show(`<h1>Safe in Egypt</h1><p>The family is out of Herod's reach, where they stayed until his death.</p><p><i>“Out of Egypt I called my son.”</i><br><span class="small">Matthew 2:15, quoting Hosea 11:1</span></p><p>You answered <b>${stats.right}</b> of <b>${stats.asked}</b> questions correctly.</p><p>Speed run time: <b>${fmt(final)}</b><br><span class="small">${record}</span></p><p><b>Merry Christmas!</b></p>`);
-  btn('Play again',title)}
+  show(`<h1>Safe in Egypt</h1><p>The family is out of Herod's reach, where they stayed until his death.</p><p><i>“Out of Egypt I called my son.”</i><br><span class="small">Matthew 2:15, quoting Hosea 11:1</span></p><p>You answered <b>${stats.right}</b> of <b>${stats.asked}</b> questions correctly.</p><p>Speed run time: <b>${fmt(final)}</b><br><span class="small">${record}</span></p><div id="lb" style="margin-top:8px"><b>Leaderboard</b><br><span class="small">Saving your time…</span></div><p><b>Merry Christmas!</b></p>`);
+  btn('Play again',title);
+  const me=player||'Traveller',t0=final;
+  boardSubmit(me,Math.round(t0)).then(res=>{const el=card.querySelector('#lb');if(!el||mode!=='end')return;el.textContent='';const h=document.createElement('b');h.textContent='Leaderboard';el.appendChild(h);const d=document.createElement('div');el.appendChild(d);drawBoard(d,res,me)})}
 
 // ---------- input ----------
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;
