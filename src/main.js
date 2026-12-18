@@ -141,14 +141,14 @@ function soldierSpots(){
 }
 // turbo is a temporary bonus on top of your earned speed, so it can pass the top speed and wears off cleanly
 function updRun(dt){
-  const r=run;if(r.boost>0)r.boost-=dt;if(r.note>0)r.note-=dt;
-  if(r.delay>0){r.delay-=dt;if(r.delay<=0){r.boost=BOOST_TIME;r.note=2;r.noteText='TURBO!';r.noteGood=true}}
+  const r=run;if(r.boost>0&&!r.corner)r.boost-=dt;if(r.note>0)r.note-=dt;
+  if(r.delay>0&&!r.corner){r.delay-=dt;if(r.delay<=0){r.boost=BOOST_TIME;r.note=2;r.noteText='TURBO!';r.noteGood=true}}
   r.bonus=r.boost>0?BOOST:0;r.speed+=r.bonus;
   try{updRun0(dt)}finally{r.speed-=r.bonus}
 }
 function updRun0(dt){
   const r=run;
-  if(r.corner){r.corner.p+=dt/TURN_TIME;if(r.corner.p>=1)r.corner=null;return}r.dist+=r.speed*dt;r.hurt-=dt;r.duck-=dt;
+  if(r.corner){r.corner.p+=dt/TURN_TIME;if(r.corner.p>=1){r.corner=null;holdClock(false)}return}r.dist+=r.speed*dt;r.hurt-=dt;r.duck-=dt;
   r.x+=(r.lane-r.x)*Math.min(1,dt*14);
   soldierSpots().forEach((x,i)=>r.sol[i]+=(x-r.sol[i])*Math.min(1,dt*9));
   r.clock+=dt;const closing=r.clock%12>=3;
@@ -157,7 +157,7 @@ function updRun0(dt){
   if(r.turn){r.turn.z-=r.speed*dt;
     if(r.turn.z<=0){const{dir,ok}=r.turn;r.turn=null;
       if(ok){r.dodged++;r.speed=Math.min(TOP+r.bonus,r.speed+GAIN)}else{r.hurt=0;if(stumble())return}
-      r.corner={dir,p:0,x0:r.x};r.lane=r.x=r.y=r.vy=r.duck=r.want=0;r.obs=[];r.spawn=r.speed*.9;return}}
+      holdClock(true);r.corner={dir,p:0,x0:r.x};r.lane=r.x=r.y=r.vy=r.duck=r.want=0;r.obs=[];r.spawn=r.speed*.9;return}}
   for(const q of r.plats)q.z-=r.speed*dt;
   r.plats=r.plats.filter(q=>q.z+q.len>-7);
   let floor=floorAt(r.lane);
