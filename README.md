@@ -1,6 +1,6 @@
 # Flight to Egypt
 
-A biblical Christmas browser game based on Matthew 2: an escape room, scripture trivia, a three-lane chase from Herod's soldiers, and a first-person camel-feeding stage.
+A biblical Christmas browser game based on Matthew 2: five escape rooms (three are chosen at random each game), scripture trivia, a three-lane chase from Herod's soldiers, and a first-person camel-feeding stage.
 
 ## Run locally
 
