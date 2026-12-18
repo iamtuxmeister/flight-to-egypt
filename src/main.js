@@ -357,7 +357,7 @@ const WORLD=()=>Math.max(W*3,1800);
 const AMMO=12,HERD=12,FULL=30,CLOCK=60;
 function startFeed(){
   const n=HERD;
-  feed={cam:0,beat:0,time:CLOCK+Math.min(shields,5)*3,ammo:AMMO,reload:0,shots:[],puffs:[],camels:Array.from({length:n},(_,i)=>({u:(i+.5)/n,d:[0,.55,.25,.8,.4,.65,.1,.7,.3,.5,.15,.6][i],fed:0,full:0,dir:i%2?1:-1,chew:0}))};
+  feed={cam:0,beat:0,time:CLOCK+Math.min(shields,5)*3,ammo:AMMO,reload:0,shots:[],puffs:[],camels:(()=>{const us=shuffle(Array.from({length:n},(_,i)=>i)),ds=shuffle(Array.from({length:n},(_,i)=>i));return Array.from({length:n},(_,i)=>({u:Math.min(.98,Math.max(.02,(us[i]+.15+Math.random()*.7)/n)),d:Math.min(.95,(ds[i]+Math.random()*.8)/n*.95),fed:0,full:0,dir:Math.random()<.5?1:-1,chew:0}))})()};
   feed.total=feed.time;mx=W/2;my=H*.55;mode='feed';hide();
 }
 const camPos=c=>{const s=(1-c.d*.6)*Math.min(1.25,Math.max(.7,Math.min(W,H)/560));return{s,x:c.u*WORLD()-feed.cam,y:H*.44+(1-c.d)*H*.34}};
