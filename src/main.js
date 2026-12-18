@@ -90,17 +90,25 @@ function reset(){stats={right:0,asked:0};shields=0;deck=[]}
 reset();
 
 // ---------- runner ----------
-const GOAL=1800,START=22,TOP=46,CAUGHT=12,GAIN=.5,LOSS=8;
+const GOAL=3600,START=22,TOP=60,CAUGHT=12,GAIN=.5,LOSS=8;
+const horizonZ=()=>Math.max(75,run.speed*1.7);
+// ---------- corners ----------
+const TURN_WINDOW=.9; // seconds before the corner in which left/right means "turn"
+const turning=()=>run.turn&&run.turn.z<run.speed*TURN_WINDOW;
+function addTurn(){
+  const z=horizonZ()+run.speed;run.turn={z,born:z,dir:Math.random()<.5?-1:1,ok:false};
+  run.nextTurn=run.dist+450+Math.random()*200;
+}
 // ---------- rooftops: the upper level ----------
 const ROOF=9,STAIRS=11,STEP=2.5;
 const under=(p,lane)=>p.lane===lane&&p.z<=0&&p.z+p.len>0;
 const height=p=>p.stairs?Math.min(ROOF,ROOF*-p.z/STAIRS):ROOF;
 const floorAt=lane=>{const p=run.plats.find(q=>under(q,lane));return p?height(p):0};
 function addRoofs(){
-  const r=run,a=(Math.random()*3|0)-1,len=55+Math.random()*25;
-  r.plats.push({lane:a,z:75,len,stairs:true});r.roofLanes=[a];r.busy=r.dist+len+28;
-  r.obs.push({type:'jar',lane:a,z:75+len*.45,h:ROOF});
-  r.obs.push({type:Math.random()<.35?'scroll':'jar',lane:a,z:75+len*.8,h:ROOF});
+  const r=run,a=(Math.random()*3|0)-1,len=55+Math.random()*25,z=horizonZ();
+  r.plats.push({lane:a,z,born:z,len,stairs:true});r.roofLanes=[a];r.busy=r.dist+len+28+z-75;
+  r.obs.push({type:'jar',lane:a,z:z+len*.45,born:z+len*.45,h:ROOF});
+  r.obs.push({type:Math.random()<.35?'scroll':'jar',lane:a,z:z+len*.8,born:z+len*.8,h:ROOF});
 }
 // a hit drains speed unless a shield takes it; returns true if the soldiers catch you
 function stumble(){
@@ -109,20 +117,39 @@ function stumble(){
   mode='pause';show('<h2>The soldiers caught up!</h2><p>You slowed down too much. Dodge obstacles to build speed. The speed run clock is still ticking!</p>');btn('Run again',startRun);return true;
 }
 function startRun(){
-  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:START,dodged:0,plats:[],roofLanes:[],busy:0,nextRoof:70,floor:0,clock:0,press:0,beat:0,obs:[],spawn:12,nextScroll:220,hurt:0};
+  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:START,dodged:0,plats:[],roofLanes:[],turn:null,nextTurn:400,corner:null,want:0,sol:[-1,1],busy:0,nextRoof:70,floor:0,clock:0,press:0,beat:0,obs:[],spawn:12,nextScroll:220,hurt:0};
   mode='run';hide();
 }
-function move(d){if(mode!=='run')return;const l=Math.max(-1,Math.min(1,run.lane+d));
+function move(d){if(mode!=='run'||run.corner)return;
+  if(turning()){run.turn.ok=d===run.turn.dir;run.turn.ok?tone(700,.12):tone(110,.15,'square',.08);return}const l=Math.max(-1,Math.min(1,run.lane+d));
   if(floorAt(l)>run.y+STEP){tone(110,.1,'square',.08);return} // a house wall is in the way
   run.lane=l}
-function jump(){if(mode==='run'&&run.vy<=0&&run.y-run.floor<.1){run.vy=11;run.duck=0;sfx.jump()}}
-function duck(){if(mode==='run'){run.duck=.75;if(run.y>run.floor)run.vy=-14}}
+// the faster you run, the quicker you jump, land and get up again
+const pace=()=>Math.max(1,Math.min(TOP,run.speed)/START);
+function jump(){if(mode!=='run'||run.corner)return;
+  if(run.vy<=0&&run.y-run.floor<.1){run.vy=11;run.duck=0;run.want=0;sfx.jump()}
+  else run.want=.15} // pressed just before landing: jump as soon as you touch down
+function duck(){if(mode==='run'&&!run.corner){run.duck=.75/pace();run.want=0;if(run.y>run.floor)run.vy=-14}}
+// keeps soldiers on the road and out of any house: [left, right]
+function soldierSpots(){
+  const r=run,clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v)),q=r.plats.find(p=>p.z<24&&p.z+p.len>-8);
+  if(q&&q.lane===0)return[-1.2,1.2];
+  if(q&&q.lane<0)return[.2,1.15];
+  if(q)return[-1.15,-.2];
+  return[clamp(r.x*.6-1,-1.2,1.2),clamp(r.x*.6+1,-1.2,1.2)];
+}
 function updRun(dt){
-  const r=run;r.dist+=r.speed*dt;r.hurt-=dt;r.duck-=dt;
+  const r=run;
+  if(r.corner){r.corner.p+=dt/TURN_TIME;if(r.corner.p>=1)r.corner=null;return}r.dist+=r.speed*dt;r.hurt-=dt;r.duck-=dt;
   r.x+=(r.lane-r.x)*Math.min(1,dt*14);
+  soldierSpots().forEach((x,i)=>r.sol[i]+=(x-r.sol[i])*Math.min(1,dt*9));
   r.clock+=dt;const closing=r.clock%12>=3;
   r.press=closing?Math.min(1,r.press+dt*.7):Math.max(0,r.press-dt*1.2);
   r.beat-=dt;if(closing&&r.beat<=0){r.beat=.5-.2*r.dist/GOAL;tone(70,.12,'sine',.22)}
+  if(r.turn){r.turn.z-=r.speed*dt;
+    if(r.turn.z<=0){const{dir,ok}=r.turn;r.turn=null;
+      if(ok){r.dodged++;r.speed=Math.min(TOP,r.speed+GAIN)}else{r.hurt=0;if(stumble())return}
+      r.corner={dir,p:0,x0:r.x};r.lane=r.x=r.y=r.vy=r.duck=r.want=0;r.obs=[];r.spawn=r.speed*.9;return}}
   for(const q of r.plats)q.z-=r.speed*dt;
   r.plats=r.plats.filter(q=>q.z+q.len>-7);
   let floor=floorAt(r.lane);
@@ -130,15 +157,17 @@ function updRun(dt){
     const open=[r.lane-1,r.lane+1,-r.lane].find(l=>l>=-1&&l<=1&&floorAt(l)<=r.y+STEP);
     if(open!==undefined){r.lane=open;r.x=open}
     if(stumble())return;floor=floorAt(r.lane)}
-  if(r.y>floor||r.vy>0){r.y+=r.vy*dt*3.2;r.vy-=34*dt}
+  if(r.y>floor||r.vy>0){const k=pace()/1.1;r.y+=r.vy*dt*3.2*k;r.vy-=34*dt*k}
   if(r.y<=floor){r.y=floor;if(r.vy<0)r.vy=0}
   r.floor=floor;
+  if(r.want>0){r.want-=dt;if(r.y<=floor)jump()}
   r.spawn-=r.speed*dt;
-  if(!r.plats.length&&r.dist>r.nextRoof&&r.dist+190<GOAL){r.nextRoof=r.dist+150;addRoofs();r.spawn=Math.max(r.spawn,14)}
-  if(r.spawn<=0&&r.dist+75<GOAL){
+  if(!r.turn&&!r.plats.length&&r.dist>r.nextTurn&&GOAL-r.dist>800)addTurn();
+  if(!r.turn&&r.nextTurn-r.dist>240&&!r.plats.length&&r.dist>r.nextRoof&&r.dist+220<GOAL){r.nextRoof=r.dist+150;addRoofs();r.spawn=Math.max(r.spawn,14)}
+  if(r.spawn<=0&&!r.turn&&r.dist+horizonZ()<GOAL){
     r.spawn=r.speed*(.62+Math.random()*.3);const roofed=r.dist<r.busy,lanes=shuffle([-1,0,1]).filter(l=>!roofed||!r.roofLanes.includes(l));
-    if(r.dist>r.nextScroll&&r.dist<GOAL-60){r.nextScroll+=400;r.obs.push({type:'scroll',lane:lanes[0],z:75,h:0})}
-    else{const n=Math.random()<.4?2:1;for(let i=0;i<Math.min(n,lanes.length);i++)r.obs.push({type:['jar','jar','beam','cart'][Math.random()*(roofed?3:4)|0],lane:lanes[i],z:75,h:0})}
+    if(r.dist>r.nextScroll&&r.dist<GOAL-60){r.nextScroll+=400;r.obs.push({type:'scroll',lane:lanes[0],z:horizonZ(),born:horizonZ(),h:0})}
+    else{const n=Math.random()<.4?2:1;for(let i=0;i<Math.min(n,lanes.length);i++)r.obs.push({type:['jar','jar','beam','cart'][Math.random()*(roofed?3:4)|0],lane:lanes[i],z:horizonZ(),born:horizonZ(),h:0})}
   }
   for(const o of r.obs){const pz=o.z;o.z-=r.speed*dt;
     if(pz>0&&o.z<=0){
@@ -171,11 +200,81 @@ function cityGate(r,proj,cx,lw,sc){
   for(const d of[-1,1]){R(cx+d*w-pw/2,a.y-h,pw,h,'#a88558');R(cx+d*w-pw*.75,a.y-h-pw*.6,pw*1.5,pw*.6,'#8a6a42')}
   R(cx-w,a.y-h,w*2,pw*.8,'#8a6a42');
 }
+const TURN_TIME=1.25,CROSS=19.2,LANE_PACES=6;
+// side view of the family, used while they walk across the view
+function familySide(x,y,s,dir,t){
+  g.save();g.translate(x,y);g.scale(s*dir,s);
+  E(0,2,75,10,'#0004');
+  [[-26,1],[-14,-1],[16,-1],[28,1]].forEach(([o,k])=>L(o,-38,o+Math.sin(t*12)*9*k,-3,7,'#6d655c'));
+  E(0,-48,40,21,'#8d847a');L(30,-56,48,-78,13,'#8d847a');E(56,-82,15,10,'#8d847a',.4);E(47,-97,4,12,'#7a7168',-.3);E(61,-84,2,2,'#222');L(-38,-52,-48,-28,4,'#4e463e');
+  P([[-24,-52],[20,-52],[6,-100],[-12,-100]],'#2d5aa0');E(-2,-104,13,14,'#3a6fbd');E(6,-101,6,7,'#d69c70');E(10,-76,10,11,'#f3ead8');E(14,-87,5,5,'#d69c70');
+  L(70,-34,70+Math.sin(t*12)*8,0,7,'#5a3c28');L(78,-34,78-Math.sin(t*12)*8,0,7,'#5a3c28');
+  P([[62,-28],[92,-28],[84,-90],[68,-90]],'#7b5a36');E(77,-97,11,13,'#e6d7b4');E(84,-95,6,7,'#c98e62');L(97,0,95,-108,4,'#4a2f16');
+  g.restore();
+}
+// the camera follows the family round a quarter circle onto the new street
+function drawCorner(r,hz,cx,lw,base,DEPTH){
+  const{dir,p,x0}=r.corner,sc=lw/150,Rc=CROSS/2,Q=Math.PI/2,LEN=Rc*Q,NEAR=DEPTH*.45;
+  const ease=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
+  const path=q=>{if(q<=0)return[0,q,0];const a=Math.min(q,LEN)/Rc;return[dir*(Rc*(1-Math.cos(a))+Math.max(0,q-LEN)),Rc*Math.sin(a),a]};
+  const[fx,fz,yawA]=path(LEN*ease((p-.2)/.8)),yaw=dir*yawA,C=Math.cos(yaw),S=Math.sin(yaw);
+  const cam=(x,z)=>{const u=x-fx,v=z-fz;return[u*C-v*S,u*S+v*C+DEPTH]};
+  const scr=([x,d])=>{const k=DEPTH/d;return[cx+x/LANE_PACES*lw*k,hz+(base-hz)*k,k]};
+  const poly=(pts,col)=>{const c=pts.map(q=>cam(...q)),out=[];
+    c.forEach((a,i)=>{const b=c[(i+1)%c.length];if(a[1]>=NEAR)out.push(a);
+      if((a[1]<NEAR)!==(b[1]<NEAR)){const k=(NEAR-a[1])/(b[1]-a[1]);out.push([a[0]+(b[0]-a[0])*k,NEAR])}});
+    if(out.length>2)P(out.map(scr),col)};
+  sky(hz,t,-dir*Math.sin(p*Math.PI)*W*.25);R(0,hz,W,H-hz,'#b8905a');
+  const half=1.6*LANE_PACES,z0=0,z1=CROSS,END=600;
+  poly([[-half,-60],[half,-60],[half,z1],[-half,z1]],'#d6bd8c');
+  poly([[-dir*half,z0],[dir*END,z0],[dir*END,z1],[-dir*half,z1]],'#d6bd8c');
+  const line=(a,b)=>poly([[a[0],a[1]],[b[0],b[1]],[b[0],b[1]+.25],[a[0]+(a[0]===b[0]?.25:0),a[1]+.25]],'#b99b69');
+  for(let m=Math.ceil((r.dist-48)/6);m*6-r.dist<z0;m++)line([-half,m*6-r.dist],[half,m*6-r.dist]);
+  for(let m=Math.ceil((r.dist)/6);m*6-r.dist<150;m++){const x=dir*(Rc+m*6-r.dist);if(Math.abs(x)>half)poly([[x,z0],[x+.25,z0],[x+.25,z1],[x,z1]],'#b99b69')}
+  // houses and palms along both streets, at the same spacing as the straight road
+  const off=2.4*LANE_PACES,props=[];
+  for(let n=Math.ceil((r.dist-36)/12);n*12-r.dist<216;n++){const u=n*12-r.dist,house=n&1;
+    for(const side of[-1,1]){
+      if(u<z0-6)props.push([side*off,u,house]);
+      const x=dir*(Rc+u),z=Rc+side*off;
+      if(u>-4&&(Math.abs(x)>half+5||side*1>0&&Math.abs(x)>off))props.push([x,z,house]);}}
+  props.map(([x,z,h])=>[cam(x,z),h]).filter(q=>q[0][1]>DEPTH*.6).sort((a,b)=>b[0][1]-a[0][1]).forEach(([c,house])=>{
+    const[x,y,k]=scr(c),m=k*sc;
+    if(house){R(x-55*m,y-150*m,110*m,150*m,'#c7a676');R(x-60*m,y-160*m,120*m,12*m,'#a88558');R(x-15*m,y-60*m,30*m,60*m,'#4b3421');R(x-35*m,y-120*m,22*m,26*m,'#f2c14e')}
+    else{L(x,y,x,y-150*m,12*m,'#6b4a2a');for(let i=0;i<6;i++)E(x+Math.cos(i)*34*m,y-150*m+Math.sin(i)*18*m,38*m,9*m,'#3f6b3a',i)}});
+  // the wall that faced them, fading away once they are past it
+  const wz=CROSS+4,ends=[cam(-(dir<0?2.3:3.3)*LANE_PACES,wz),cam((dir>0?2.3:3.3)*LANE_PACES,wz)];
+  if(ends[0][1]>NEAR&&ends[1][1]>NEAR){const a=scr(ends[0]),b=scr(ends[1]),ha=300*sc*a[2],hb=300*sc*b[2];
+    g.globalAlpha=1-ease((p-.7)/.3);P([[a[0],a[1]],[b[0],b[1]],[b[0],b[1]-hb],[a[0],a[1]-ha]],'#c7a676');
+    L(a[0],a[1]-ha,b[0],b[1]-hb,Math.max(2,14*sc*a[2]),'#8a6a42');g.globalAlpha=1}
+  // the family leads; the camera swings round after them
+  const[px,pz,a]=path(LEN*ease(p/.7)),lane=x0*LANE_PACES*(1-ease(p*2.5));
+  const[sx,sy,k]=scr(cam(px+lane,pz)),rel=dir*a-yaw;
+  if(Math.abs(rel)>.4)familySide(sx,sy,sc*1.15*k,Math.sign(rel),t);else family(sx,sy,sc*1.15*k,t,false);
+  // soldiers drop out of sight for a moment, then come round behind
+  const slow=Math.max(0,Math.min(1,(30-r.speed)/(30-CAUGHT))),chase=Math.min(1,r.press*.4+slow*.85);
+  const gy=H+125*sc-chase*125*sc+Math.sin(p*Math.PI)*260*sc;
+  soldier(cx+r.sol[0]*lw,gy,sc*1.3,t*1.6);soldier(cx+r.sol[1]*lw,gy+10,sc*1.3,t*1.6+1);
+}
+// the road stops at a house wall and a side street leads off to the left or right
+function corner(r,proj,hz,cx,lw,sc){
+  const{z,dir}=r.turn,n=proj(z),f=proj(z+CROSS),b=proj(z+CROSS+4);
+  R(0,hz,W,f.y-hz,'#b8905a');
+  const inner=a=>cx-dir*lw*1.6*a.s,out=cx+dir*W;
+  P([[inner(n),n.y],[out,n.y],[out,f.y],[inner(f),f.y]],'#d6bd8c');
+  L(inner(f),f.y,out,f.y,Math.max(1,3*f.s),'#8a6a42');
+  const w=lw*2.3*b.s,h=300*b.s*sc,x0=cx-w-(dir<0?0:lw*b.s),x1=cx+w+(dir>0?0:lw*b.s);
+  R(x0,b.y-h,x1-x0,h,'#c7a676');R(x0,b.y-h-12*b.s*sc,x1-x0,18*b.s*sc,'#8a6a42');
+  for(const d of[-1.7,1.7])R(cx+d*lw*b.s-14*b.s*sc,b.y-h*.45,28*b.s*sc,h*.45,'#4b3421');
+  // painted chevrons pointing the way
+  for(let k=-1;k<=1;k++){const x=cx+k*lw*.8*b.s,u=45*b.s*sc,y=b.y-h*.6;P([[x-dir*u,y-u*1.3],[x+dir*u,y],[x-dir*u,y+u*1.3],[x-dir*u*.2,y]],'#9e2f24')}
+}
 function drawRun(){
   // high camera: HORIZON sets how far we look down (smaller is more top-down), LANE sets how wide the road spreads.
   // Both follow the screen's height, so the angle is the same on every screen.
   const HORIZON=.14,LANE=.22,DEPTH=18;
   const r=run,cx=W/2,base=H*.86,hz=H*HORIZON,lw=Math.min(H*LANE,W*.27);
+  if(r.corner){drawCorner(r,hz,cx,lw,base,DEPTH);return runHud(r,cx,hz)}
   sky(hz,t);R(0,hz,W,H-hz,'#b8905a');
   const proj=z=>{const s=DEPTH/(DEPTH+Math.max(z,-8));return{s,y:hz+(base-hz)*s}};
   const far=proj(600),near=proj(-6);
@@ -184,7 +283,8 @@ function drawRun(){
   P([[cx-lw*1.6*far.s,far.y],[cx+lw*1.6*far.s,far.y],[cx+lw*1.6*near.s,near.y],[cx-lw*1.6*near.s,near.y]],'#d6bd8c');
   for(let z=150-(r.dist%6);z>-4;z-=6){const a=proj(z);L(cx-lw*1.6*a.s,a.y,cx+lw*1.6*a.s,a.y,2*a.s,'#b99b69')}
   if(ending)cityGate(r,proj,cx,lw,lw/150);
-  for(let i=18;i>=0;i--){const z=i*12-(r.dist%12),a=proj(z);if(ending&&z>edgeZ(r))continue;g.globalAlpha=ending?Math.min(1,(edgeZ(r)-z)/4):1;for(const d of[-1,1]){const x=cx+d*lw*2.4*a.s,s=a.s*lw/150;
+  if(r.turn)corner(r,proj,hz,cx,lw,lw/150);
+  for(let i=18;i>=0;i--){const z=i*12-(r.dist%12),a=proj(z);if(ending&&z>edgeZ(r))continue;if(r.turn&&z>r.turn.z)continue;g.globalAlpha=ending?Math.min(1,(edgeZ(r)-z)/4):1;for(const d of[-1,1]){const x=cx+d*lw*2.4*a.s,s=a.s*lw/150;
     if((i+Math.floor(r.dist/12))%2){R(x-55*s,a.y-150*s,110*s,150*s,'#c7a676');R(x-60*s,a.y-160*s,120*s,12*s,'#a88558');R(x-15*s,a.y-60*s,30*s,60*s,'#4b3421');R(x-35*s,a.y-120*s,22*s,26*s,'#f2c14e')}
     else{L(x,a.y,x+d*14*s,a.y-150*s,12*s,'#6b4a2a');for(let k=0;k<6;k++)E(x+d*14*s+Math.cos(k)*34*s,a.y-150*s+Math.sin(k)*18*s,38*s,9*s,'#3f6b3a',k)}}}
   g.globalAlpha=1;
@@ -213,18 +313,26 @@ function drawRun(){
       L(...pt(q.z,-.46,ROOF),...pt(q.z,.46,ROOF),Math.max(2,9*proj(q.z).s),'#6e4a28')}
   };
   const items=[...r.obs.map(o=>({key:o.z,o})),...r.plats.map(q=>({key:q.z+q.len,q}))].sort((a,b)=>b.key-a.key);
-  const paint=i=>{g.globalAlpha=Math.max(0,Math.min(1,(76-(i.o||i.q).z)/10));i.o?drawObs(i.o):drawRoof(i.q);g.globalAlpha=1};
+  const paint=i=>{g.globalAlpha=Math.max(0,Math.min(1,(((i.o||i.q).born||75)+1-(i.o||i.q).z)/10));i.o?drawObs(i.o):drawRoof(i.q);g.globalAlpha=1};
   items.filter(i=>i.q||i.o.z>0).forEach(paint);
   if(r.hurt<=0||Math.sin(t*30)>0)family(cx+r.x*lw,base-r.y*20*sc,sc*1.15,t,r.duck>0,(r.y-r.floor)*20*sc);
   items.filter(i=>i.o&&i.o.z<=0).forEach(paint);
   // soldiers close in at the bottom edge
   const slow=Math.max(0,Math.min(1,(30-r.speed)/(30-CAUGHT))),chase=Math.min(1,r.press*.4+slow*.85),sy=H+125*sc-chase*125*sc+Math.sin(t*9)*6*sc;
-  soldier(cx+r.x*lw*.6-lw,sy,sc*1.3,t*1.6);soldier(cx+r.x*lw*.6+lw,sy+10,sc*1.3,t*1.6+1);
+  soldier(cx+r.sol[0]*lw,sy,sc*1.3,t*1.6);soldier(cx+r.sol[1]*lw,sy+10,sc*1.3,t*1.6+1);
   danger(chase-.2);
   if(r.press>.5||r.speed-LOSS<CAUGHT){g.textAlign='center';g.font='bold 18px Georgia';g.fillStyle='#ffd0c0';g.fillText(r.speed-LOSS<CAUGHT&&!shields?'One more hit and they have you!':'The soldiers are closing in!',cx,58)}
+  runHud(r,cx,hz);
+}
+function runHud(r,cx,hz){
+  if(r.turn&&r.turn.z<r.speed*2.2){const now=turning(),left=r.turn.dir<0;
+    g.textAlign='center';g.font=`bold ${Math.min(now?46:30,W/11)}px Georgia`;g.lineWidth=6;g.strokeStyle='#000a';
+    g.fillStyle=r.turn.ok?'#7dff8f':now&&Math.sin(t*18)>0?'#fff':'#ffd36b';
+    const msg=r.turn.ok?'✓ Turning':left?`◀ ${now?'TURN NOW':'Left turn ahead'} (← / A)`:`${now?'TURN NOW':'Right turn ahead'} (→ / D) ▶`;
+    g.strokeText(msg,cx,H*.42,W-20);g.fillText(msg,cx,H*.42,W-20)}
   hud([`Speed ${Math.round(r.speed)}${r.speed-LOSS<CAUGHT&&!shields?' ⚠':''}`,`Shields ${shields}`,`Caravan in ${Math.max(0,Math.ceil(GOAL-r.dist))} paces`]);
   if(GOAL-r.dist<500){g.textAlign='center';g.font='bold 17px Georgia';g.fillStyle='#fff';g.fillText('Open desert ahead: the caravan is in sight!',cx,84,W-20)}
-  if(r.dist<90){g.textAlign='center';g.font='15px Georgia';g.fillStyle='#fff';g.fillText('← → change lane · ↑ jump jars · ↓ duck awnings · steer round carts · take the stairs to the rooftops',cx,hz+20,W-20)}
+  if(r.dist<90){g.textAlign='center';g.font='15px Georgia';g.fillStyle='#fff';g.fillText('← → change lane · ↑ jump jars · ↓ duck awnings · steer round carts · take the stairs to the rooftops · turn at corners',cx,hz+20,W-20)}
 }
 function hud(items){g.font=`bold ${Math.min(17,W/26)}px Georgia`;g.textAlign='left';R(0,0,W,34,'#0009');g.fillStyle='#f6ead0';items.forEach((s,i)=>g.fillText(s,10+i*(W-20)/items.length,23,(W-30)/items.length))}
 
@@ -422,7 +530,7 @@ function title(){mode='title';reset();
   card.insertAdjacentHTML('beforeend','<p class="small">The donkey and camels are storytelling tradition and game play; Matthew mentions neither.</p>')}
 function quiz(n){
   if(n<3){ask(`Before you flee: question ${n+1} of 3`,ok=>{if(ok)shields++;quiz(n+1)});return}
-  show(`<h2>“Arise, and flee into Egypt”</h2><p>You have <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble, and up to five add 3 seconds each in the camel field.</p><p><b>Run up the stairs to the rooftops</b>, where every dodge counts double. Step off the side to drop back to the street.</p><p>Every obstacle you dodge makes you faster. Every hit slows you down, and if you get too slow the soldiers catch you.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
+  show(`<h2>“Arise, and flee into Egypt”</h2><p>You have <b>${shields}</b> shield${shields===1?'':'s'}. Each one absorbs a stumble, and up to five add 3 seconds each in the camel field.</p><p><b>Run up the stairs to the rooftops</b>, where every dodge counts double. Step off the side to drop back to the street.</p><p><b>At corners</b>, press left/A or right/D (or swipe) as the arrow flashes. Miss it and you hit the wall.</p><p>Every obstacle you dodge makes you faster. Every hit slows you down, and if you get too slow the soldiers catch you.</p><p class="small">Keys: arrows or WASD, space to jump.<br>Touch: swipe left, right, up to jump, down to duck.<br>Catch glowing scrolls for more shields.</p>`);
   btn('Run!',startRun)}
 function ending(ok){mode='end';
   const record=stopClock();
