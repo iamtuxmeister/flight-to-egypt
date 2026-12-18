@@ -40,11 +40,12 @@ function hide(){ov.style.display='none';document.activeElement.blur()}
 function btn(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;card.appendChild(b);setTimeout(()=>b.focus(),50);return b}
 function ask(head,done){
   const [q,o,a,ref]=nextQ();
+  holdClock(true);
   show(`<h2>${head}</h2><p>${q}</p>`);
   const order=shuffle([0,1,2,3]),bs=[];
   order.forEach(i=>{const b=document.createElement('button');b.className='opt';b.textContent=o[i];bs.push(b);card.appendChild(b);
     b.onclick=()=>{bs.forEach((x,k)=>{x.disabled=true;if(order[k]===a)x.classList.add('ok')});const ok=i===a;if(!ok)b.classList.add('no');ok?(sfx.good(),stats.right++):sfx.bad();stats.asked++;
-      const p=document.createElement('p');p.textContent=(ok?'Correct! ':'Not quite. ')+ref;card.appendChild(p);btn('Continue',()=>done(ok))}});
+      const p=document.createElement('p');p.textContent=(ok?'Correct! ':'Not quite. ')+ref;card.appendChild(p);btn('Continue',()=>{holdClock(false);done(ok)})}});
 }
 
 // ---------- shared drawing ----------
@@ -90,7 +91,7 @@ function reset(){stats={right:0,asked:0};shields=0;deck=[]}
 reset();
 
 // ---------- runner ----------
-const GOAL=3600,START=22,TOP=60,CAUGHT=12,GAIN=.5,LOSS=8;
+const BOOST=10,BOOST_TIME=3,SLOW=6,GOAL=3600,START=22,TOP=60,CAUGHT=12,GAIN=.5,LOSS=8;
 const horizonZ=()=>Math.max(75,run.speed*1.7);
 // ---------- corners ----------
 const TURN_WINDOW=.9; // seconds before the corner in which left/right means "turn"
@@ -117,7 +118,7 @@ function stumble(){
   mode='pause';show('<h2>The soldiers caught up!</h2><p>You slowed down too much. Dodge obstacles to build speed. The speed run clock is still ticking!</p>');btn('Run again',startRun);return true;
 }
 function startRun(){
-  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:START,dodged:0,plats:[],roofLanes:[],turn:null,nextTurn:400,corner:null,want:0,sol:[-1,1],busy:0,nextRoof:70,floor:0,clock:0,press:0,beat:0,obs:[],spawn:12,nextScroll:220,hurt:0};
+  run={lane:0,x:0,y:0,vy:0,duck:0,dist:0,speed:START,dodged:0,plats:[],roofLanes:[],boost:0,bonus:0,note:0,noteText:'',noteGood:true,turn:null,nextTurn:400,corner:null,want:0,sol:[-1,1],busy:0,nextRoof:70,floor:0,clock:0,press:0,beat:0,obs:[],spawn:12,nextScroll:220,hurt:0};
   mode='run';hide();
 }
 function move(d){if(mode!=='run'||run.corner)return;
@@ -125,7 +126,7 @@ function move(d){if(mode!=='run'||run.corner)return;
   if(floorAt(l)>run.y+STEP){tone(110,.1,'square',.08);return} // a house wall is in the way
   run.lane=l}
 // the faster you run, the quicker you jump, land and get up again
-const pace=()=>Math.max(1,Math.min(TOP,run.speed)/START);
+const pace=()=>Math.max(1,Math.min(TOP+BOOST,run.speed)/START);
 function jump(){if(mode!=='run'||run.corner)return;
   if(run.vy<=0&&run.y-run.floor<.1){run.vy=11;run.duck=0;run.want=0;sfx.jump()}
   else run.want=.15} // pressed just before landing: jump as soon as you touch down
@@ -138,7 +139,13 @@ function soldierSpots(){
   if(q)return[-1.15,-.2];
   return[clamp(r.x*.6-1,-1.2,1.2),clamp(r.x*.6+1,-1.2,1.2)];
 }
+// turbo is a temporary bonus on top of your earned speed, so it can pass the top speed and wears off cleanly
 function updRun(dt){
+  const r=run;if(r.boost>0)r.boost-=dt;if(r.note>0)r.note-=dt;
+  r.bonus=r.boost>0?BOOST:0;r.speed+=r.bonus;
+  try{updRun0(dt)}finally{r.speed-=r.bonus}
+}
+function updRun0(dt){
   const r=run;
   if(r.corner){r.corner.p+=dt/TURN_TIME;if(r.corner.p>=1)r.corner=null;return}r.dist+=r.speed*dt;r.hurt-=dt;r.duck-=dt;
   r.x+=(r.lane-r.x)*Math.min(1,dt*14);
@@ -148,7 +155,7 @@ function updRun(dt){
   r.beat-=dt;if(closing&&r.beat<=0){r.beat=.5-.2*r.dist/GOAL;tone(70,.12,'sine',.22)}
   if(r.turn){r.turn.z-=r.speed*dt;
     if(r.turn.z<=0){const{dir,ok}=r.turn;r.turn=null;
-      if(ok){r.dodged++;r.speed=Math.min(TOP,r.speed+GAIN)}else{r.hurt=0;if(stumble())return}
+      if(ok){r.dodged++;r.speed=Math.min(TOP+r.bonus,r.speed+GAIN)}else{r.hurt=0;if(stumble())return}
       r.corner={dir,p:0,x0:r.x};r.lane=r.x=r.y=r.vy=r.duck=r.want=0;r.obs=[];r.spawn=r.speed*.9;return}}
   for(const q of r.plats)q.z-=r.speed*dt;
   r.plats=r.plats.filter(q=>q.z+q.len>-7);
@@ -172,9 +179,11 @@ function updRun(dt){
   for(const o of r.obs){const pz=o.z;o.z-=r.speed*dt;
     if(pz>0&&o.z<=0){
       const touching=Math.abs(o.lane-r.x)<.55,d=r.y-o.h,level=d>-4&&d<7;
-      if(o.type==='scroll'){if(!touching||!level)continue;mode='pause';r.obs=r.obs.filter(q=>q!==o&&q.z>18);ask('A scroll! Answer for a shield',ok=>{if(ok)shields++;mode='run';hide()});return}
+      if(o.type==='scroll'){if(!touching||!level)continue;mode='pause';r.obs=r.obs.filter(q=>q!==o&&q.z>18);ask('A scroll! Right: shield and 3s turbo. Wrong: you slow down',ok=>{mode='run';hide();
+        if(ok){shields++;r.boost=BOOST_TIME;r.note=2;r.noteText='TURBO!';r.noteGood=true}
+        else{r.speed=Math.max(CAUGHT+1,r.speed-SLOW);r.note=2;r.noteText='Wrong answer: slowed down';r.noteGood=false}});return}
       const clear=!touching||!level||(o.type==='jar'&&d>.9)||(o.type==='beam'&&r.duck>0);
-      if(clear){r.dodged++;r.speed=Math.min(TOP,r.speed+GAIN*(o.h?2:1))}
+      if(clear){r.dodged++;r.speed=Math.min(TOP+r.bonus,r.speed+GAIN*(o.h?2:1))}
       else if(stumble())return;
     }
   }
@@ -330,7 +339,9 @@ function runHud(r,cx,hz){
     g.fillStyle=r.turn.ok?'#7dff8f':now&&Math.sin(t*18)>0?'#fff':'#ffd36b';
     const msg=r.turn.ok?'✓ Turning':left?`◀ ${now?'TURN NOW':'Left turn ahead'} (← / A)`:`${now?'TURN NOW':'Right turn ahead'} (→ / D) ▶`;
     g.strokeText(msg,cx,H*.42,W-20);g.fillText(msg,cx,H*.42,W-20)}
-  hud([`Speed ${Math.round(r.speed)}${r.speed-LOSS<CAUGHT&&!shields?' ⚠':''}`,`Shields ${shields}`,`Caravan in ${Math.max(0,Math.ceil(GOAL-r.dist))} paces`]);
+  if(r.note>0){g.textAlign='center';g.font='bold 26px Georgia';g.lineWidth=5;g.strokeStyle='#000a';g.fillStyle=r.noteGood?'#ffd54a':'#ff8a7a';g.strokeText(r.noteText,cx,H*.3,W-20);g.fillText(r.noteText,cx,H*.3,W-20)}
+  if(r.boost>0){g.strokeStyle='rgba(255,213,74,.55)';g.lineWidth=3;for(let i=0;i<14;i++){const x=(i*173+t*900)%W,y=hz+((i*97)%(H-hz));L(x,y,x,y+40+r.boost*10,3,'#ffd54a55')}}
+  hud([`Speed ${Math.round(r.speed+(r.boost>0?BOOST:0))}${r.boost>0?' TURBO '+r.boost.toFixed(1)+'s':''}${r.speed-LOSS<CAUGHT&&!shields?' ⚠':''}`,`Shields ${shields}`,`Caravan in ${Math.max(0,Math.ceil(GOAL-r.dist))} paces`]);
   if(GOAL-r.dist<500){g.textAlign='center';g.font='bold 17px Georgia';g.fillStyle='#fff';g.fillText('Open desert ahead: the caravan is in sight!',cx,84,W-20)}
   if(r.dist<90){g.textAlign='center';g.font='15px Georgia';g.fillStyle='#fff';g.fillText('← → change lane · ↑ jump jars · ↓ duck awnings · steer round carts · take the stairs to the rooftops · turn at corners',cx,hz+20,W-20)}
 }
@@ -424,10 +435,12 @@ function drawFeed(){
 
 // ---------- speed run clock ----------
 const clockEl=document.getElementById('clock');
-let began=0,final=0;
+let began=0,final=0,held=0,holdAt=0;
+const elapsed=()=>(holdAt||performance.now())-began-held;
+function holdClock(on){if(!began||final)return;if(on){if(!holdAt)holdAt=performance.now()}else if(holdAt){held+=performance.now()-holdAt;holdAt=0}}
 const fmt=ms=>{const s=Math.floor(ms/100)/10;return `${Math.floor(s/60)}:${(s%60).toFixed(1).padStart(4,'0')}`};
-function startClock(){began=performance.now();final=0;clockEl.hidden=false}
-function stopClock(){final=performance.now()-began;clockEl.textContent=fmt(final);
+function startClock(){began=performance.now();final=0;held=holdAt=0;clockEl.hidden=false}
+function stopClock(){holdClock(false);final=elapsed();clockEl.textContent=fmt(final);
   let best=0;try{best=+localStorage.getItem('flight-best')||0;if(!best||final<best)localStorage.setItem('flight-best',final)}catch(e){}
   return !best||final<best?'A new personal best!':'Your best: '+fmt(best)}
 
@@ -560,7 +573,7 @@ addEventListener('pointerup',e=>{if(mode==='feed'&&down&&down.touch&&!down.moved
 let last=performance.now();
 function loop(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;t+=dt;
-  if(began&&!final)clockEl.textContent=fmt(performance.now()-began);
+  if(began&&!final)clockEl.textContent=fmt(elapsed());
   if(mode==='room'&&ov.style.display==='none')room.time+=dt;
   if(mode==='run')updRun(dt);else if(mode==='feed')updFeed(dt);
   g.clearRect(0,0,W,H);
@@ -571,5 +584,5 @@ function loop(now){
   requestAnimationFrame(loop);
 }
 const origTitle=title;
-title=function(){run=feed=room=null;began=final=0;clockEl.hidden=true;origTitle()};
+title=function(){run=feed=room=null;began=final=held=holdAt=0;clockEl.hidden=true;origTitle()};
 title();requestAnimationFrame(loop);
