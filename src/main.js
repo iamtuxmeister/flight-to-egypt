@@ -723,6 +723,27 @@ function drawRoom(){
   lines.forEach((l,i)=>g.fillText(l,W/2,H-(lines.length>2?38:30)+i*16));
 }
 
+// ---------- name filter ----------
+// Name filter. The same code runs in the game and in api/scores.js.
+const NAME_SUBSTRINGS=['fuck','shit','bitch','cunt','nigg','fagg','whore','slut','bastard','asshole','pussy','penis','vagina','porn','nazi','hitler','jizz','wank','twat','bollock','blowjob','handjob','dickhead','bigdick','suckdick','cocksuck','dildo','retard','tranny','kkk','molest','pedo','cumshot','orgasm','erotic','masturbat','clitor','whack off','jerkoff','fck','fuk','sh1t','b1tch','cnut'];
+const NAME_WORDS=['ass','arse','anal','anus','cum','tit','tits','sex','sexy','dick','cock','damn','hell','crap','piss','fag','kike','spic','coon','paki','tard','rape','rapist','nude','nsfw','milf','boob','boobs','balls','butt','boner','horny','slave','lynch','nig','chink','gook','wetback','dyke','homo','semen','sperm','vulva','penis','poo','turd','skank','hooker','slag','prick','knob','bellend','fart','kill','suicide','terrorist','isis','jihad'];
+const LEET={'0':'o','1':'i','3':'e','4':'a','5':'s','7':'t','8':'b','9':'g','@':'a','$':'s','!':'i','+':'t','€':'e','£':'l','|':'i','(':'c'};
+const stretch=w=>w.replace(/[^a-z]/g,'').split('').map(c=>c+'+').join('');
+const SUB_RX=NAME_SUBSTRINGS.map(w=>new RegExp(stretch(w))),WORD_RX=NAME_WORDS.map(w=>new RegExp('^'+stretch(w)+'$'));
+function nameIsBad(raw){
+  const base=String(raw||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[\u200b-\u200f\u00ad]/g,'');
+  const leet=base.replace(/[01345789@$!+€£|(]/g,c=>LEET[c]);
+  for(const text of [base,leet]){
+    const joined=text.replace(/scunthorpe/g,'').replace(/[^a-z]/g,'');
+    if(SUB_RX.some(r=>r.test(joined)))return true;
+    // a whole word, even when letters are spaced or dotted out ("a s s", "f.u.c.k")
+    if(WORD_RX.some(r=>r.test(joined)))return true;
+    const toks=text.replace(/scunthorpe/g,'').split(/[^a-z]+/).filter(Boolean);
+    if(toks.some(t=>WORD_RX.some(r=>r.test(t))))return true;
+  }
+  return false;
+}
+
 // ---------- leaderboard ----------
 // One shared board, best time per player. Backends, first that works wins:
 //  1. the Claude artifact database (when hosted as an artifact)
@@ -730,6 +751,7 @@ function drawRoom(){
 //  3. this browser only (localStorage), so the game still works offline or in dev
 const NAME_KEY='flight-name',LOCAL_KEY='flight-board';
 let player='';try{player=localStorage.getItem(NAME_KEY)||''}catch(e){}
+if(nameIsBad(player))player='';
 const cleanName=s=>String(s||'').replace(/[^\p{L}\p{N} _.\-]/gu,'').replace(/\s+/g,' ').trim().slice(0,16);
 const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),ms))]);
 const localRead=()=>{try{return JSON.parse(localStorage.getItem(LOCAL_KEY)||'{}')}catch(e){return{}}};
@@ -750,8 +772,9 @@ const getStore=()=>storeP||(storeP=(async()=>{
   try{if(window.claude&&claude.use){const db=await withTimeout(claude.use('db'),4000);if(db){const s=dbStore(db);await withTimeout(s.top(),6000);return s}}}catch(e){}
   try{await apiStore.top();return apiStore}catch(e){}
   return localStore})());
-async function boardTop(){const s=await getStore();try{return{rows:await s.top(),kind:s.kind}}catch(e){return{rows:await localStore.top(),kind:'device'}}}
-async function boardSubmit(name,time){const s=await getStore();try{return{rows:await s.submit(name,time),kind:s.kind}}catch(e){return{rows:await localStore.submit(name,time),kind:'device',failed:true}}}
+const clean=rows=>(rows||[]).filter(r=>r&&r.name&&!nameIsBad(r.name));
+async function boardTop(){const s=await getStore();try{return{rows:clean(await s.top()),kind:s.kind}}catch(e){return{rows:clean(await localStore.top()),kind:'device'}}}
+async function boardSubmit(name,time){if(nameIsBad(name))return boardTop();const s=await getStore();try{return{rows:clean(await s.submit(name,time)),kind:s.kind}}catch(e){return{rows:clean(await localStore.submit(name,time)),kind:'device',failed:true}}}
 function drawBoard(el,res,me){
   el.textContent='';const rows=res.rows;
   if(!rows.length){el.textContent='No times yet. Be the first!';return}
@@ -773,6 +796,7 @@ function title(){mode='title';reset();
   card.insertAdjacentHTML('beforeend','<p><label>Your name<br><input id="pname" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" style="font:inherit;font-size:20px;padding:8px;width:70%;text-align:center;border:2px solid #8a6a2f;border-radius:8px"></label></p><p id="pnote" class="small">Your name goes on the leaderboard and is remembered for next time.</p>');
   const pn=card.querySelector('#pname');pn.value=player;
   const go=()=>{const n=cleanName(pn.value);if(!n){card.querySelector('#pnote').textContent='Please enter a name to begin.';pn.focus();return}
+    if(nameIsBad(n)||nameIsBad(pn.value)){card.querySelector('#pnote').textContent='That name is not allowed. Please choose a friendlier one.';pn.focus();return}
     player=n;try{localStorage.setItem(NAME_KEY,n)}catch(e){}startRoom()};
   pn.addEventListener('keydown',e=>{if(e.key==='Enter')go()});
   btn('Begin the journey',go);btn('Leaderboard',()=>showBoard(title));
